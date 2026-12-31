@@ -101,7 +101,7 @@ namespace Persistence
 			TextIO::ScopedTextFormat guard(in);
 			int rows = 0, cols = 0;
 			in >> rows >> cols;
-			if (in.fail() || rows <= 0 || cols <= 0)
+			if (in.fail() || rows < 0 || cols < 0)
 				return SerializeFailure(IOError::INVALID_FORMAT, "Invalid matrix dimensions");
 			const auto count = static_cast<std::uint64_t>(rows) * static_cast<std::uint64_t>(cols);
 			if (count > maxBytes / sizeof(Type))

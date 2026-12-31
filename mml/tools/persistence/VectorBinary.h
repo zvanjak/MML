@@ -18,6 +18,7 @@
 #include <fstream>
 #include <limits>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace MML
@@ -111,8 +112,11 @@ namespace Persistence
 	IOResult LoadBinary(std::istream& in, Vector<Type>& vec, const LoadOptions& options = {}) {
 		static_assert(Detail::BinaryScalarTypeFor<Type>() != BinaryScalarType::Unknown,
 		              "Vector binary persistence supports float, double, long double, complex<float>, and complex<double>");
-		return Detail::LoadVectorBinary<Type>(in, [&](int count) { vec.resize(count); },
-		                                      [&](int index, Type value) { vec[index] = value; }, options);
+		Vector<Type> loaded;
+		const auto result = Detail::LoadVectorBinary<Type>(in, [&](int count) { loaded.resize(count); },
+		                                                   [&](int index, Type value) { loaded[index] = value; }, options);
+		if (result.success) vec = std::move(loaded);
+		return result;
 	}
 
 	template<class Type>
@@ -128,8 +132,11 @@ namespace Persistence
 		static_assert(std::is_same_v<Type, float> || std::is_same_v<Type, double>,
 		              "Complex Vector binary persistence currently supports float and double components");
 		using ComplexType = std::complex<Type>;
-		return Detail::LoadVectorBinary<ComplexType>(in, [&](int count) { vec.resize(static_cast<std::size_t>(count)); },
-		                                             [&](int index, ComplexType value) { vec[static_cast<std::size_t>(index)] = value; }, options);
+		std::vector<ComplexType> loaded;
+		const auto result = Detail::LoadVectorBinary<ComplexType>(in, [&](int count) { loaded.resize(static_cast<std::size_t>(count)); },
+		                                                          [&](int index, ComplexType value) { loaded[static_cast<std::size_t>(index)] = value; }, options);
+		if (result.success) vec = std::move(loaded);
+		return result;
 	}
 
 	template<class VectorType>

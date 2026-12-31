@@ -48,6 +48,33 @@ namespace MML {
 					[](char c) { return c >= '0' && c <= '9'; });
 			}
 
+			/// Decimal number with an optional sign, fraction and exponent. Long tokens are safe here;
+			/// std::regex would recurse once for every character and overflow the stack.
+			inline bool IsRealToken(const std::string& text) {
+				size_t pos = 0;
+				const auto skipSign = [&] {
+					if (pos < text.size() && (text[pos] == '+' || text[pos] == '-')) ++pos;
+				};
+				const auto skipDigits = [&] {
+					const size_t start = pos;
+					while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') ++pos;
+					return pos - start;
+				};
+				skipSign();
+				size_t digits = skipDigits();
+				if (pos < text.size() && text[pos] == '.') {
+					++pos;
+					digits += skipDigits();
+				}
+				if (digits == 0) return false;
+				if (pos < text.size() && (text[pos] == 'e' || text[pos] == 'E')) {
+					++pos;
+					skipSign();
+					if (skipDigits() == 0) return false;
+				}
+				return pos == text.size();
+			}
+
 			inline std::string NormalizeIntegerToken(const std::string& text) {
 				const size_t first = text[0] == '+' || text[0] == '-' ? 1 : 0;
 				const size_t significant = text.find_first_not_of('0', first);
@@ -90,7 +117,6 @@ namespace MML {
 			bool requiresReal = false;
 
 			// Patterns
-			std::regex realPattern(R"(^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$)");
 			std::regex datePattern(R"(^\d{4}[-/]\d{1,2}[-/]\d{1,2}$)");
 			std::regex timePattern(R"(^\d{1,2}:\d{2}(:\d{2})?(\.\d+)?$)");
 			std::regex dateTimePattern(R"(^\d{4}[-/]\d{1,2}[-/]\d{1,2}[T ]\d{1,2}:\d{2}(:\d{2})?$)");
@@ -114,7 +140,7 @@ namespace MML {
 						requiresReal = true;
 					continue;
 				}
-				if (std::regex_match(trimmed, realPattern)) {
+				if (Detail::IsRealToken(trimmed)) {
 					++realCount;
 					continue;
 				}
@@ -128,7 +154,10 @@ namespace MML {
 					continue;
 				}
 
-				// Check date/time patterns
+				// Check date/time patterns; a longer text is neither (and could overflow the stack in std::regex)
+				constexpr size_t maxDateTimeLength = 64;
+				if (trimmed.size() > maxDateTimeLength)
+					continue;
 				if (std::regex_match(trimmed, dateTimePattern)) {
 					++dateTimeCount;
 					continue;

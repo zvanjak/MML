@@ -82,3 +82,64 @@ TEST_CASE("Review21 - Serializer restores the format of the caller's stream", "[
 	REQUIRE(Serializer::SaveRealFunc(stream, f, "third", 0, 1, 3).success);
 	CHECK(stream.precision() == 3);
 }
+
+TEST_CASE("Review21 - A row of empty fields is kept in tab-separated data", "[dataloader][review21]") {
+	const auto data = Data::LoadFromCSVString("a\tb\n1\t2\n\t\n3\t4\n\n", '\t');
+	REQUIRE(data.NumRows() == 3);
+	CHECK(data["a"].GetAsString(0) == "1");
+	CHECK(data["a"].IsMissing(1));
+	CHECK(data["b"].IsMissing(1));
+	CHECK(data["b"].GetAsString(2) == "4");
+}
+
+TEST_CASE("Review21 - Very long numbers do not overflow the stack", "[dataloader][review21]") {
+	const std::string digits(200000, '1');
+	const auto data = Data::LoadFromCSVString("x,t\n0." + digits + ",12:30:00." + digits + "\n");
+	CHECK(data["x"].type == Data::ColumnType::REAL);
+	CHECK(data["t"].type == Data::ColumnType::STRING);
+
+	for (const char* number : {"1", "-1.", "+.5", "1.5", "1e5", "-2.5E-3"})
+		CHECK((Data::Detail::IsRealToken(number)));
+	for (const char* text : {"", "+", ".", "1e", "1e+", "e5", ".e5", "1.5x", "1.2.3", "--1", "inf"})
+		CHECK_FALSE(Data::Detail::IsRealToken(text));
+}
+
+TEST_CASE("Review21 - Sampled functions are evaluated up to the end of the range, not past it", "[persistence][review21]") {
+	const Real first = Real(0.1), last = Real(0.7);
+	const RealFunctionFromStdFunc f([last](Real x) { return std::sqrt(last - x); }); // NaN for x > last
+	for (int count = 2; count < 2000; ++count) {
+		std::stringstream stream;
+		SampledRealFunctionData loaded;
+		const bool saved = SaveSampledFunction(stream, f, "f", SampleGrid{first, last, count}).success;
+		const bool ends = saved && LoadSampledFunctionData(stream, loaded).success
+			&& loaded.nodes[0] == first && loaded.nodes[count - 1] == last;
+		if (!ends) FAIL("Wrong samples for " << count << " points");
+	}
+}
+
+TEST_CASE("Review21 - An empty matrix saved as text can be loaded", "[persistence][review21]") {
+	const Matrix<Real> empty(0, 0);
+	Matrix<Real> loaded(1, 1, {7});
+	std::stringstream stream;
+	REQUIRE(Save(stream, empty, Format::Text).success);
+	REQUIRE(Load(stream, loaded, Format::Text).success);
+	CHECK(loaded.rows() == 0);
+	CHECK(loaded.cols() == 0);
+}
+
+TEST_CASE("Review21 - A vector is unchanged by a binary load that fails", "[persistence][review21]") {
+	std::stringstream realStream, complexStream;
+	REQUIRE(SaveBinary(realStream, Vector<Real>{1, 2, 3}).success);
+	REQUIRE(SaveBinary(complexStream, std::vector<std::complex<double>>{{1, 2}, {3, 4}}).success);
+	const std::string real = realStream.str(), complex = complexStream.str();
+
+	std::istringstream shortReal(real.substr(0, real.size() - 1)), shortComplex(complex.substr(0, complex.size() - 1));
+	Vector<Real> realTarget{7};
+	std::vector<std::complex<double>> complexTarget{{7, 8}};
+	CHECK_FALSE(LoadBinary(shortReal, realTarget).success);
+	REQUIRE(realTarget.size() == 1);
+	CHECK(realTarget[0] == 7);
+	CHECK_FALSE(LoadBinary(shortComplex, complexTarget).success);
+	REQUIRE(complexTarget.size() == 1);
+	CHECK(complexTarget[0] == std::complex<double>(7, 8));
+}
