@@ -21053,6 +21053,13 @@ namespace MML
 ///////////////////////////   mml/base/QuasiRandom.h   ///////////////////////////
 namespace MML
 {
+	namespace Detail
+	{
+		/// Largest Real below 1. Rounding to Real can turn a coordinate just below 1 into 1
+		/// (from about 1.7e7 points for float), and sequence points must stay in [0,1).
+		inline constexpr Real LargestBelowOne = Real(1) - std::numeric_limits<Real>::epsilon() / 2;
+	}
+
 	///////////////////////////////////////////////////////////////////////////
 	///                          HaltonSequence                             ///
 	///////////////////////////////////////////////////////////////////////////
@@ -21087,15 +21094,21 @@ namespace MML
 		}
 
 		int dim() const { return _dim; }
-		void Reset(long startIndex = 1) { _index = startIndex; }
+		/// @throws ArgumentError if startIndex is negative (every point would be the origin)
+		void Reset(long startIndex = 1)
+		{
+			if (startIndex < 0)
+				throw ArgumentError("HaltonSequence: startIndex must be >= 0");
+			_index = startIndex;
+		}
 
-		/// @brief Van der Corput radical inverse of `i` in the given base.
+		/// @brief Van der Corput radical inverse of `i` in the given base, in [0,1).
 		static Real RadicalInverse(long i, int base)
 		{
 			Real f = static_cast<MML::Real>(1.0) / base;
 			Real r = static_cast<MML::Real>(0.0);
 			while (i > 0) { r += f * (i % base); i /= base; f /= base; }
-			return r;
+			return std::min(r, Detail::LargestBelowOne);
 		}
 
 		/// @brief Fill out[0.._dim-1] with the next point in [0,1)^dim.
@@ -21202,7 +21215,7 @@ namespace MML
 			for (int k = 0; k < _dim; ++k)
 			{
 				_ix[k] ^= _iv[im + k];
-				out[k] = _ix[k] * _fac;
+				out[k] = std::min(_ix[k] * _fac, Detail::LargestBelowOne);
 			}
 		}
 
@@ -49840,7 +49853,9 @@ namespace MML
 		/// @param lower Lower bounds of bounding box
 		/// @param upper Upper bounds of bounding box
 		/// @param num_samples Number of random samples
-		/// @return MonteCarloResult with estimated volume
+		/// @return MonteCarloResult with estimated volume. If all points hit or all miss, the binomial
+		///         standard error is 0, which would claim an exact result; error_estimate then uses
+		///         the hit fraction (hits + 1) / (num_samples + 2), about bounding volume / num_samples.
 		MonteCarloResult estimateVolume(std::function<bool(const VectorN<Real, N>&)> indicator, const VectorN<Real, N>& lower,
 																		const VectorN<Real, N>& upper, size_t num_samples = 100000, unsigned int seed = 0) {
 			AlgorithmTimer timer;
@@ -49875,7 +49890,12 @@ namespace MML
 
 			// Binomial standard error
 			Real variance = Detail::ClampMonteCarloVariance(p * (MML::Real(1.0) - p));
-			Real std_error = std::sqrt(variance / num_samples);
+			Real error_variance = variance;
+			if (hits == 0 || hits == num_samples) {
+				const Real smoothed = (Real(hits) + Real(1)) / (Real(num_samples) + Real(2));
+				error_variance = smoothed * ((Real(num_samples - hits) + Real(1)) / (Real(num_samples) + Real(2)));
+			}
+			Real std_error = std::sqrt(error_variance / num_samples);
 			Real error = bounding_volume * std_error;
 
 			MonteCarloResult result;

@@ -429,6 +429,27 @@ namespace MML::Tests::Algorithms::MonteCarloIntegrationTests
                 REQUIRE_THROWS_AS(integrator.estimateVolume(indicator, upper, lower, 10), ArgumentError);
             }
 
+    TEST_CASE("HitOrMiss without both outcomes still reports an uncertainty", "[montecarlo][hitorrmiss][wewi.40]")
+    {
+        const VectorN<Real, 2> lower{Real(-100), Real(-100)}, upper{Real(100), Real(100)};
+        const Real box = 40000;
+        auto nothing = [](const VectorN<Real, 2>&) { return false; };
+        auto everything = [](const VectorN<Real, 2>&) { return true; };
+
+        const auto missed = HitOrMissIntegrator<2>().estimateVolume(nothing, lower, upper, 1000, 3);
+        REQUIRE(missed.value == Real(0));
+        REQUIRE(missed.variance == Real(0));
+        CHECK_THAT(missed.error_estimate, WithinRel(box / Real(1000), Real(0.01)));
+
+        const auto full = HitOrMissIntegrator<2>().estimateVolume(everything, lower, upper, 1000, 3);
+        CHECK_THAT(full.value, WithinRel(box, Precision::EqualityTolerance));
+        CHECK_THAT(full.error_estimate, WithinRel(missed.error_estimate, Precision::EqualityTolerance));
+
+        CHECK(HitOrMissIntegrator<2>().estimateVolume(everything, lower, upper, 1, 3).error_estimate > Real(0.4) * box);
+        // An empty box has the exact volume 0
+        CHECK(HitOrMissIntegrator<2>().estimateVolume(everything, lower, lower, 10, 3).error_estimate == Real(0));
+    }
+
     ///////////////////////////    CONVENIENCE FUNCTION TESTS    ///////////////////////////
 
     TEST_CASE("IntegrateMonteCarlo1D_Convenience", "[montecarlo][1d][convenience]")

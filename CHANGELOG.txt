@@ -248,6 +248,12 @@ CORRECTNESS FIXES
       0.1%, and from about 1e9 it threw
     - The default tolerances of Residue, ArgumentPrinciple and CountZeros can be reached with
       Real = float; they always threw
+  Monte Carlo and quasi-random sequences (wewi.40)
+    - HitOrMissIntegrator reports an uncertainty when every point hits or every point misses
+      the region; it claimed an error of 0, also for a single point
+    - Sobol and Halton points stay below 1 with Real = float; from about 17 million points
+      on, some coordinates were exactly 1
+    - HaltonSequence::Reset rejects a negative index; it returned the origin repeatedly
 
 PERFORMANCE
 --------------------------------------------------------------------------------

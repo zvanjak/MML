@@ -539,7 +539,9 @@ namespace MML
 		/// @param lower Lower bounds of bounding box
 		/// @param upper Upper bounds of bounding box
 		/// @param num_samples Number of random samples
-		/// @return MonteCarloResult with estimated volume
+		/// @return MonteCarloResult with estimated volume. If all points hit or all miss, the binomial
+		///         standard error is 0, which would claim an exact result; error_estimate then uses
+		///         the hit fraction (hits + 1) / (num_samples + 2), about bounding volume / num_samples.
 		MonteCarloResult estimateVolume(std::function<bool(const VectorN<Real, N>&)> indicator, const VectorN<Real, N>& lower,
 																		const VectorN<Real, N>& upper, size_t num_samples = 100000, unsigned int seed = 0) {
 			AlgorithmTimer timer;
@@ -574,7 +576,12 @@ namespace MML
 
 			// Binomial standard error
 			Real variance = Detail::ClampMonteCarloVariance(p * (MML::Real(1.0) - p));
-			Real std_error = std::sqrt(variance / num_samples);
+			Real error_variance = variance;
+			if (hits == 0 || hits == num_samples) {
+				const Real smoothed = (Real(hits) + Real(1)) / (Real(num_samples) + Real(2));
+				error_variance = smoothed * ((Real(num_samples - hits) + Real(1)) / (Real(num_samples) + Real(2)));
+			}
+			Real std_error = std::sqrt(error_variance / num_samples);
 			Real error = bounding_volume * std_error;
 
 			MonteCarloResult result;

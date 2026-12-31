@@ -16,10 +16,19 @@
 #include <mml/MMLBase.h>
 #include <mml/base/Vector/VectorN.h>
 
+#include <algorithm>
+#include <limits>
 #include <string>
 
 namespace MML
 {
+	namespace Detail
+	{
+		/// Largest Real below 1. Rounding to Real can turn a coordinate just below 1 into 1
+		/// (from about 1.7e7 points for float), and sequence points must stay in [0,1).
+		inline constexpr Real LargestBelowOne = Real(1) - std::numeric_limits<Real>::epsilon() / 2;
+	}
+
 	///////////////////////////////////////////////////////////////////////////
 	///                          HaltonSequence                             ///
 	///////////////////////////////////////////////////////////////////////////
@@ -54,15 +63,21 @@ namespace MML
 		}
 
 		int dim() const { return _dim; }
-		void Reset(long startIndex = 1) { _index = startIndex; }
+		/// @throws ArgumentError if startIndex is negative (every point would be the origin)
+		void Reset(long startIndex = 1)
+		{
+			if (startIndex < 0)
+				throw ArgumentError("HaltonSequence: startIndex must be >= 0");
+			_index = startIndex;
+		}
 
-		/// @brief Van der Corput radical inverse of `i` in the given base.
+		/// @brief Van der Corput radical inverse of `i` in the given base, in [0,1).
 		static Real RadicalInverse(long i, int base)
 		{
 			Real f = static_cast<MML::Real>(1.0) / base;
 			Real r = static_cast<MML::Real>(0.0);
 			while (i > 0) { r += f * (i % base); i /= base; f /= base; }
-			return r;
+			return std::min(r, Detail::LargestBelowOne);
 		}
 
 		/// @brief Fill out[0.._dim-1] with the next point in [0,1)^dim.
@@ -169,7 +184,7 @@ namespace MML
 			for (int k = 0; k < _dim; ++k)
 			{
 				_ix[k] ^= _iv[im + k];
-				out[k] = _ix[k] * _fac;
+				out[k] = std::min(_ix[k] * _fac, Detail::LargestBelowOne);
 			}
 		}
 

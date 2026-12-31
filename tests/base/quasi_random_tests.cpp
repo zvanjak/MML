@@ -155,4 +155,29 @@ TEST_CASE("QMC::beats_plain_MC_on_smooth_integrand", "[quasirandom][qmc]") {
 	REQUIRE(qErr < 1e-3);            // and QMC is accurate in absolute terms
 }
 
+TEST_CASE("QuasiRandom::points_stay_below_one_after_rounding", "[quasirandom][halton][sobol][wewi.40]") {
+	TEST_PRECISION_INFO();
+	// 2^30 - 1 in base 2 is 1 - 2^-30, which rounds to 1 in float
+	REQUIRE(HaltonSequence::RadicalInverse((1L << 30) - 1, 2) < Real(1));
+	REQUIRE(HaltonSequence::RadicalInverse((1L << 30) - 1, 2) > Real(0.999999));
+
+	// The first Sobol point whose float value rounded to 1 was number 16843009
+	SobolSequence s(6);
+	Real p[6], largest = 0;
+	for (int i = 0; i < 16843009; ++i) {
+		s.Next(p);
+		for (Real x : p) largest = std::max(largest, x);
+	}
+	REQUIRE(largest < Real(1));
+	REQUIRE(largest > Real(0.999999));
+}
+
+TEST_CASE("QuasiRandom::Halton_Reset_rejects_negative_index", "[quasirandom][halton][wewi.40]") {
+	HaltonSequence h(2);
+	REQUIRE_THROWS_AS(h.Reset(-1), ArgumentError);
+	h.Reset(0);
+	REQUIRE(h.Next<2>()[0] == Real(0));
+	REQUIRE(h.Next<2>()[0] == Real(0.5));
+}
+
 } // namespace MML::Tests::Base::QuasiRandomTests
