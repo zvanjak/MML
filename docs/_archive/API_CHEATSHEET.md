@@ -412,7 +412,7 @@ Real median = Quantile(data, 0.5);
 ### Package Boundary
 
 Random deviates, typed data descriptors, and time-series helpers remain in
-`MML-Packages-Private` until their individual core migrations land.
+`MML-Packages` until their individual core migrations land.
 
 ---
 

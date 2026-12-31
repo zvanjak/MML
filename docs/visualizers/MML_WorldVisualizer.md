@@ -300,4 +300,3 @@ void WriteDemoScene()
 | [mml/MMLVisualizators.h](../../mml/MMLVisualizators.h) | Path helper — `GetWorldVisualizerPath()` |
 | [src/visualization_examples/show_typed_forms_3d.cpp](../../src/visualization_examples/show_typed_forms_3d.cpp) | Full working example (vortex tube + magnetic dipole field scenes) |
 | [tools/visualizers/win/WPF/MML_WorldVisualizer/](../../tools/visualizers/win/WPF/MML_WorldVisualizer/) | Bundled pre-built visualizer app |
-| `D:\Projects\MML_Visualizers\WPF\MML_WorldVisualizer\` | Source code of the WPF application |

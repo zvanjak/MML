@@ -7,7 +7,7 @@ This note records the numerical conventions behind MML's tensor, differential-ge
 The current implementation covers two connected layers:
 
 - Fixed-rank tensors `Tensor2<N>` through `Tensor5<N>` with runtime index variance.
-- Core metric-driven geometry in `MetricTensorField<N>`, including Christoffel symbols and Riemann/Ricci/Einstein curvature. Geodesic integration and parallel transport now belong to private MML-Packages-Private `MML_Ext`.
+- Core metric-driven geometry in `MetricTensorField<N>`, including Christoffel symbols and Riemann/Ricci/Einstein curvature. Geodesic integration and parallel transport now belong to the `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 The optional extension typed rank-1 layer covers tangent vectors, covectors, one-forms, frames, wedge products, Hodge star, and explicit `flat`/`sharp` metric maps. The architecture is additive: forms make the user-facing rank-1 calculus safer, while the retained core rank-2+ tensor engine remains a compact runtime-variance engine for curvature and physics.
 
@@ -101,8 +101,7 @@ Reference validation geometries:
 
 ## Geodesic Algorithm
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Geodesic.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ## Electromagnetism Algorithm
 

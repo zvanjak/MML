@@ -33,8 +33,7 @@ through floating-point LU.
 
 ### Inverse-Dependent Geometry
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/GeometryMetric.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ## Shared Formatting, Existing Public Print APIs
 

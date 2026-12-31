@@ -27,7 +27,7 @@ Runnable counterpart: `Docs_Demo_SpectrumUtilities()` in
 [docs_demo_fourier.cpp](../../src/docs_demos/algorithms/docs_demo_fourier.cpp);
 run `MML_DocsApp --spectrum-utilities`.
 
-Native `fourier/Spectrum.h` in MML-Packages-Private owns windowed periodograms,
+Native `fourier/Spectrum.h` in [MML-Packages](https://github.com/zvanjak/MML-Packages) owns windowed periodograms,
 Welch averaging, STFT/power spectrograms, frame-start timing, and dB presentation
 policy. It consumes these core utilities rather than supplying another frequency
 axis implementation. This separation introduces no package dependency into core.

@@ -1442,10 +1442,9 @@ All operations:
 ### Optional geometry extraction
 
 Lie groups, typed differential geometry/forms/frames, vector spaces, Rank1Tensor and
-Geodesic now live in private MML-Packages-Private `include/mml_ext/`. Their tests,
-docs and runnable examples moved intact; link `MML_Ext` and change includes to `mml_ext/`.
+Geodesic now live in the `mml_ext` extension of [MML-Packages](https://github.com/zvanjak/MML-Packages).
+To use them, link `MML_Ext` and change includes to `mml_ext/`.
 The old Lie-only `base/Algebra_base.h` is named `base/LieGroups_base.h` there to preserve
 the existing finite/discrete aggregate. Both original guards are retained.
 Core retains `core/Fields/CoordinateSingularities.h`, legacy field calculus/MetricTensor,
 coordinate transformations, Curves/Surfaces, vector types and Tensor2–5. No forwarding shims.
-Run either receiving documentation app with `--geometry`; arithmetic extraction is not part of this batch.

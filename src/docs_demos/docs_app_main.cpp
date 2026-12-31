@@ -310,7 +310,7 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--form-integration") {
-		std::cout << "Form integration moved to MML-Packages-Private; run either package docs app --geometry.\n";
+		std::cout << "Form integration moved to the mml_ext extension in MML-Packages.\n";
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--dense-iterative-contracts") {
@@ -446,7 +446,7 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--algebra") {
-		std::cout << "Lie groups moved to MML-Packages-Private; run either package docs app --geometry.\n";
+		std::cout << "Lie groups moved to the mml_ext extension in MML-Packages.\n";
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--reserved-members") {

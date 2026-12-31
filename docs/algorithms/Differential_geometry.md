@@ -12,17 +12,15 @@ Comprehensive toolkit for **differential geometry of curves and surfaces** - fro
 - **Exterior Calculus**: Typed differential forms, exterior derivative, form integration, Green/Stokes residuals
 - **Charts and Frames**: Single-chart embeddings, induced metric, pullback/push-forward, Darboux frames
 
-**Architecture**: classical Cartesian curve/surface methods remain in `mml/core/Curves.h` and `mml/core/Surfaces.h`. The coordinate-aware layer now lives in the private MML-Packages-Private `mml_ext/core/DifferentialGeometry/` tree and builds on retained core `MetricTensorField` and numerical integration. Typed forms, charts, generalized frames and geodesic solvers are optional extensions.
+**Architecture**: classical Cartesian curve/surface methods remain in `mml/core/Curves.h` and `mml/core/Surfaces.h`. The coordinate-aware layer now lives in the `mml_ext/core/DifferentialGeometry/` tree of [MML-Packages](https://github.com/zvanjak/MML-Packages) and builds on retained core `MetricTensorField` and numerical integration. Typed forms, charts, generalized frames and geodesic solvers are optional extensions.
 
 ## Optional Geometry Modules
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Differential_geometry.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ## Organization Notes
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Differential_geometry.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ## Quick Reference
 
@@ -919,28 +917,23 @@ aκ₁ + bτ₁ = constant
 
 ### Surfaces And Intrinsic Geometry
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Differential_geometry.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ### Differential Forms And Stokes-Family Checks
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Differential_geometry.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ### Charts And Frames
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Differential_geometry.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ### Numerical And Singularity Guidance
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Differential_geometry.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ### Focused Validation Tags
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Differential_geometry.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ## Summary
 

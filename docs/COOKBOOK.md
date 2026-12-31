@@ -2761,8 +2761,7 @@ over the requested parameter interval.
 
 ### 15.4 Compute a Frenet frame
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/GeometryCookbook.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ### 15.5 Inspect surface normals and curvatures
 
@@ -3556,8 +3555,7 @@ Tensor4<3> riemann = g.GetRiemannCurvatureTensor(pos);
 
 ## Recipe 22: Differential geometry and geodesics
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/GeometryCookbook.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ## Recipe 23: Fourier algorithms
 
@@ -3799,9 +3797,8 @@ uses an orthonormal sine basis and is its own inverse, matching homogeneous Diri
 
 ## Recipe 24: Graph algorithms
 
-Moved without API changes to the private MML-Packages extension tree. See the
-[graph cookbook](../../MML-Packages-Private/docs/mml_ext/GraphCookbook.md)
-and run `MML_Ext_DocsApp --graphs` there.
+Moved without API changes to the optional `mml_ext` extension in
+[MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ---
 
@@ -4162,6 +4159,5 @@ locally fast but guess-sensitive; Muller can naturally move through complex iter
 ## Recipe 30: Combinatorics and number theory
 
 This complete recipe, including every example and the educational RSA warning, moved to
-MML-Packages-Private [ExactArithmeticCookbook.md](../../MML-Packages-Private/docs/mml_ext/ExactArithmeticCookbook.md).
-Link `MML_Ext`; both package docs apps run all migrated examples with `--exact-arithmetic`.
+the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). Link `MML_Ext`.
 `ExactInteger.h` and `Functions::FactorialInt` remain in core.

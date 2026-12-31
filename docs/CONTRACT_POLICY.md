@@ -174,7 +174,7 @@ member declarations and must not be mechanically renamed.
 
 *Adopted 2026-10-13 (epic MinimalMathLibrary-wewi.5, decision task 5.1), from a census of the
 library: algorithm entry points are PascalCase 633 : 70, interface virtuals lowerCamel ~95 %,
-`Is*` predicates 705 : 249, MML-Packages-Private calls `size()` 673× and `rows/cols/clear` ~70×.*
+`Is*` predicates 705 : 249, MML-Packages calls `size()` 673× and `rows/cols/clear` ~70×.*
 
 **Principle: casing encodes the abstraction level, not the class.** lowercase / lowerCamel is
 *plumbing* (STL protocol, interface callbacks, accessors); PascalCase is *mathematics*
@@ -244,7 +244,7 @@ or deprecated inversion aliases. Use `MatrixAlg::Inverse` / `MatrixAlg::Invert`.
 convention being followed. Everything else on the sparse types follows the table above
 (`Multiply`, `SolveLower`, `IsSymmetric`, `Norm1`, `Laplacian2D`, …).
 
-**MML-Packages-Private cross-check (2026-10-13):** it uses `size rows cols clear Resize Trace
+**MML-Packages cross-check (2026-10-13):** it uses `size rows cols clear Resize Trace
 Contains NormL2 Print`; all keep their meaning, only `Resize` will warn through its alias.
 
 ---

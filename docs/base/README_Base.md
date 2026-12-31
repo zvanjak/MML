@@ -7,8 +7,7 @@ The Base layer provides foundational mathematical types and structures that serv
 **Files**: `mml/base/*.h`
 
 Exact/discrete arithmetic (`Combinatorics.h`, `NumberTheory.h`, `Rational.h`)
-is now in MML-Packages-Private's `mml_ext/base/`. See the
-[migrated cookbook](../../../MML-Packages-Private/docs/mml_ext/ExactArithmeticCookbook.md).
+is now in `mml_ext/base/` of the optional extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 Checked `ExactInteger.h` helpers and standard-function integer factorials stay core.
 
 ### Highlights and Quick Navigation

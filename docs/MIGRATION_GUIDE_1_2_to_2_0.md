@@ -5,13 +5,9 @@ This guide documents breaking API changes in MinimalMathLibrary and provides mig
 ## Exact/discrete arithmetic is optional
 
 `Combinatorics.h`, `NumberTheory.h` and `Rational.h` moved from `mml/base/`
-to `include/mml_ext/base/` in MML-Packages-Private. Link `MML_Ext` and change
+to `include/mml_ext/base/` in [MML-Packages](https://github.com/zvanjak/MML-Packages). Link `MML_Ext` and change
 only those include prefixes to `mml_ext/`; namespaces, guards, notices and APIs
 are unchanged. There are no core forwarding headers or single-header copies.
-The complete [cookbook recipe 30](../../MML-Packages-Private/docs/mml_ext/ExactArithmeticCookbook.md),
-including its educational RSA warning, runs in both package docs apps with
-`--exact-arithmetic`. All dedicated tests and mixed regression/tolerance cases
-move with their implementation, including former single-header coverage.
 `mml/base/ExactInteger.h`, `Functions::FactorialInt` and generic
 `Algebra::FieldMatrixDeterminant` / `FieldMatrixInverse` remain core.
 
@@ -27,7 +23,7 @@ for precision configuration, collision tests and runnable examples.
 ## Finite/discrete algebra is optional
 
 The 17 finite/discrete algebra component and algorithm headers moved to
-`include/mml_ext/base/Algebra/` in the private MML-Packages-Private repository.
+`include/mml_ext/base/Algebra/` in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 Link `MML_Ext` and change their include prefix from `mml/` to `mml_ext/`.
 The extension aggregate is `mml_ext/base/Algebra_base.h`; namespaces, component
 guards and mathematical behavior are unchanged. There are no core forwarding
@@ -385,11 +381,11 @@ The following methods now have `noexcept` specifier for better optimization:
 ### Graph
 - `numVertices()`, `isEmpty()`, `allowsSelfLoops()`
 
-The full graph subsystem now lives in MML-Packages-Private's `mml_ext` tree.
+The full graph subsystem now lives in the `mml_ext` extension of
+[MML-Packages](https://github.com/zvanjak/MML-Packages).
 Switch graph includes from `<mml/...>` to `<mml_ext/...>` and link `MML_Ext`.
 Namespaces, guards and implementations are unchanged; no core forwarding headers
-remain. All graph tests and runnable examples moved with the headers. See
-[graph algorithms](../../MML-Packages-Private/docs/mml_ext/GraphAlgorithms.md).
+remain.
 
 ---
 
@@ -429,10 +425,9 @@ Matrix inversion now belongs to algorithms, not base containers; see
 ### Optional geometry extraction
 
 Lie groups, typed differential geometry/forms/frames, vector spaces, Rank1Tensor and
-Geodesic now live in private MML-Packages-Private `include/mml_ext/`. Their tests,
-docs and runnable examples moved intact; link `MML_Ext` and change includes to `mml_ext/`.
+Geodesic now live in the `mml_ext` extension of [MML-Packages](https://github.com/zvanjak/MML-Packages).
+To use them, link `MML_Ext` and change includes to `mml_ext/`.
 The old Lie-only `base/Algebra_base.h` is named `base/LieGroups_base.h` there to preserve
 the existing finite/discrete aggregate. Both original guards are retained.
 Core retains `core/Fields/CoordinateSingularities.h`, legacy field calculus/MetricTensor,
 coordinate transformations, Curves/Surfaces, vector types and Tensor2–5. No forwarding shims.
-Run either receiving documentation app with `--geometry`; arithmetic extraction is not part of this batch.

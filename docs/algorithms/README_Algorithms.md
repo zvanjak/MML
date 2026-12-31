@@ -1026,8 +1026,8 @@ Namespaces are unchanged (`MML::Statistics`); add MML-Packages and switch the in
 ### Package-Level Statistics
 
 Histograms/ECDFs, discrete distributions, random deviates, typed descriptors,
-and time-series helpers currently live in `MML-Packages-Private`. Their core
-migrations are tracked separately from the inference APIs above.
+and time-series helpers currently live in [MML-Packages](https://github.com/zvanjak/MML-Packages), separate from the
+inference APIs above.
 
 ---
 

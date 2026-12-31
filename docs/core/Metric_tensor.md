@@ -304,13 +304,11 @@ The curvature tests cover three reference geometries:
 
 ### Geodesic Equation
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Geodesic.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ### Parallel Transport
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Geodesic.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ## Core Classes
 
@@ -376,8 +374,7 @@ public:
 
 ### Geodesic helpers
 
-This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Geodesic.md`.
-Run either package docs app with `--geometry`.
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
 
 ## Predefined Metric Tensors
 

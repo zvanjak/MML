@@ -3044,7 +3044,7 @@ namespace
 		Cookbook_Recipe27_7_CountAndLocateRoots(out);
 	}
 
-	// Recipe 30 moved to MML-Packages-Private docs_demos/mml_ext/docs_demo_arithmetic_cookbook.cpp.
+	// Recipe 30 moved to the mml_ext extension in MML-Packages.
 
 	///////////////////////////////////////////////////////////////////////////
 	// Recipe 19: Coordinate transformations  (story arc 19 -> 20 -> 21 -> 22)
