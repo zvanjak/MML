@@ -758,4 +758,60 @@ namespace MML::Tests::Algorithms::ODEStepCalculatorTests
 		TestStepCalculatorContract(StepCalculators::DormandPrince8StepCalc, "Dormand-Prince 8");
 	}
 
+	/////////////////////////////////////////////////////////////////////////////////////
+	///                     CALLER-OWNED WORKSPACE                                    ///
+	/////////////////////////////////////////////////////////////////////////////////////
+
+	TEST_CASE("All step calculators - reused workspace gives identical steps", "[ODE][stepcalc][workspace]")
+	{
+		const IODESystemStepCalculator* calculators[] = {
+			&StepCalculators::EulerStepCalc, &StepCalculators::EulerCromerStepCalc,
+			&StepCalculators::VelocityVerletStepCalc, &StepCalculators::LeapfrogStepCalc,
+			&StepCalculators::MidpointStepCalc, &StepCalculators::RK4_Basic,
+			&StepCalculators::RK5_CashKarp, &StepCalculators::DormandPrince5StepCalc,
+			&StepCalculators::DormandPrince8StepCalc };
+		SimpleHarmonicOscillator system;
+		const Real h = static_cast<Real>(0.05);
+
+		// One workspace for all calculators, starting with the wrong size and stale contents
+		std::vector<Vector<Real>> workspace(1, Vector<Real>(5, static_cast<Real>(7)));
+
+		for (int c = 0; c < 9; ++c) {
+			INFO("calculator " << c);
+			Vector<Real> x(2), dxdt(2), expected(2), expectedError(2), actual(2), actualError(2);
+			x[0] = static_cast<Real>(1);
+			x[1] = static_cast<Real>(0.5);
+			for (int step = 0; step < 10; ++step) {
+				const Real t = step * h;
+				system.derivs(t, x, dxdt);
+				calculators[c]->calcStep(system, t, x, dxdt, h, expected, expectedError);
+				calculators[c]->calcStepWithWorkspace(system, t, x, dxdt, h, actual, actualError, workspace);
+				for (int i = 0; i < 2; ++i) {
+					REQUIRE(actual[i] == expected[i]);
+					REQUIRE(actualError[i] == expectedError[i]);
+				}
+				x = expected;
+			}
+		}
+	}
+
+	TEST_CASE("Step calculator without workspace support uses calcStep", "[ODE][stepcalc][workspace]")
+	{
+		class ShiftByOne final : public IODESystemStepCalculator {
+		public:
+			void calcStep(const IODESystem&, const Real, const Vector<Real>& x_start, const Vector<Real>&, const Real,
+						  Vector<Real>& x_out, Vector<Real>& x_err) const override {
+				x_out[0] = x_start[0] + 1;
+				x_err[0] = 0;
+			}
+		};
+		ExponentialDecay system;
+		Vector<Real> x(1), dxdt(1), out(1), error(1);
+		x[0] = 2;
+		std::vector<Vector<Real>> workspace;
+		ShiftByOne().calcStepWithWorkspace(system, 0, x, dxdt, 1, out, error, workspace);
+		REQUIRE(out[0] == static_cast<Real>(3));
+		REQUIRE(workspace.empty());
+	}
+
 } // namespace MML::Tests::Algorithms::ODEStepCalculatorTests

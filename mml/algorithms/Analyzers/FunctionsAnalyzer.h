@@ -326,34 +326,64 @@ namespace MML {
 			return results;
 		}
 
+		/// Roots found on a grid of 1000 subintervals: every sign change, and the smallest |f(x)| of each run
+		/// of samples with |f(x)| < eps that has no sign change (a root of even order, or one at the boundary).
 		std::vector<Real> GetRoots(Real x1, Real x2, Real eps) {
 			ValidateSampling(x1, x2, 1000, eps);
 			std::vector<Real> roots;
+			const auto add = [&](Real root) {
+				if (roots.empty() || std::abs(root - roots.back()) > eps)
+					roots.push_back(root);
+			};
 
-			// Check if x1 is a root (within tolerance)
-			Real val_x1 = _f(x1);
-			if (std::abs(val_x1) < eps)
-				roots.push_back(x1);
-
-			Real prev = val_x1;
-			for (int i = 1; i <= 1000; i++) {
-				Real x_curr = SamplePoint(x1, x2, i, 1000);
-				Real curr = _f(x_curr);
-
-				// Check if current point is a root
-				if (std::abs(curr) < eps && (roots.empty() || std::abs(x_curr - roots.back()) > eps)) {
-					roots.push_back(x_curr);
+			bool inRun = false, runHasRoot = false;
+			Real runX = x1, runValue = 0;
+			Real previousX = x1, previous = std::numeric_limits<Real>::quiet_NaN();
+			for (int i = 0; i <= 1000; i++) {
+				const Real x = SamplePoint(x1, x2, i, 1000);
+				const Real value = _f(x);
+				const bool signChange = std::isfinite(previous) && std::isfinite(value) && previous != 0 && value != 0 &&
+				                        std::signbit(previous) != std::signbit(value);
+				if (signChange) {
+					// eps follows the scale of the function and can be far below the distance of neighbouring x values.
+					// Then the bisection stops at that distance, and needs one step for each binary digit.
+					RootFinding::RootFindingConfig config;
+					config.tolerance = eps;
+					config.x_tolerance = std::max(eps, Precision::FewRoundingErrors * std::max(std::abs(previousX), std::abs(x)));
+					config.max_iterations = std::max<int>(Defaults::BisectionMaxSteps, 2 * std::numeric_limits<Real>::digits);
+					const auto refined = RootFinding::FindRootBisectionDetailed(_f, previousX, x, config);
+					if (!refined.converged)
+						throw RootFindingError(refined.error_message);
+					// A sample can be nearer to the root than the bisection, which stops at the width eps
+					Real root = refined.root;
+					Real residual = std::abs(_f(root));
+					if (std::abs(previous) < residual) {
+						root = previousX;
+						residual = std::abs(previous);
+					}
+					add(std::abs(value) < residual ? x : root);
+					runHasRoot = true;
 				}
-				// Check for sign change (bracket around root)
-				else if (std::isfinite(prev) && std::isfinite(curr) && prev != 0 && curr != 0 &&
-				         std::signbit(prev) != std::signbit(curr)) {
-					Real root = RootFinding::FindRootBisection(_f, SamplePoint(x1, x2, i - 1, 1000), x_curr, eps);
-					// Avoid duplicate roots
-					if (roots.empty() || std::abs(root - roots.back()) > eps)
-						roots.push_back(root);
+				if (std::abs(value) < eps) {
+					if (!inRun) {
+						inRun = true;
+						runHasRoot = signChange;
+						runX = x;
+						runValue = std::abs(value);
+					} else if (std::abs(value) < runValue) {
+						runX = x;
+						runValue = std::abs(value);
+					}
+				} else {
+					if (inRun && !runHasRoot)
+						add(runX);
+					inRun = false;
 				}
-				prev = curr;
+				previousX = x;
+				previous = value;
 			}
+			if (inRun && !runHasRoot)
+				add(runX);
 			return roots;
 		}
 		Vector<Real> GetLocalOptimums(Real x1, Real x2, Real eps = Precision::LooseTolerance) {
@@ -394,15 +424,9 @@ namespace MML {
 					cp.x = x;
 					cp.value = _f(x);
 
-					// Classify using second derivative test
-					Real secDeriv = Derivation::NSecDer4(_f, x);
-
-					if (secDeriv > eps)
-						cp.type = CriticalPointType::LOCAL_MINIMUM;
-					else if (secDeriv < -eps)
-						cp.type = CriticalPointType::LOCAL_MAXIMUM;
-					else
-						cp.type = CriticalPointType::SADDLE_POINT; // Very rare in 1D
+					// IsLocalOptimum() has found the same sign of f'' on both sides. At x itself f'' can be zero, as for x^4.
+					cp.type = Derivation::NSecDer4(_f, x + 4 * eps) > 0 ? CriticalPointType::LOCAL_MINIMUM
+					                                                   : CriticalPointType::LOCAL_MAXIMUM;
 
 					classified.push_back(cp);
 				}
@@ -550,19 +574,23 @@ namespace MML {
 		bool IsLocalOptimum(Real x, Real eps) const {
 			ValidateProbe(x, eps);
 			// For a local optimum:
-			// 1. First derivative must be (approximately) zero: f'(x) ≈ 0
+			// 1. First derivative must be (approximately) zero: f'(x) ≈ 0, or no larger than it can be at
+			//    the distance eps from the stationary point, which is eps * |f''(x)|
 			// 2. Second derivative must be non-zero with consistent sign: f''(x) ≠ 0
 			//    - f''(x) > 0 => local minimum
 			//    - f''(x) < 0 => local maximum
 
 			// Check first derivative is near zero
 			Real first_der = Derivation::NDer4(_f, x);
-			if (!std::isfinite(first_der) || std::abs(first_der) > eps)
-				return false; // Not a stationary point
+			if (!std::isfinite(first_der))
+				return false;
 
 			// Check second derivative has consistent sign (non-zero)
 			Real left_sec_der = Derivation::NSecDer4(_f, x - 4 * eps);
 			Real right_sec_der = Derivation::NSecDer4(_f, x + 4 * eps);
+
+			if (std::abs(first_der) > eps * std::max({Real(1), std::abs(left_sec_der), std::abs(right_sec_der)}))
+				return false; // Not a stationary point
 
 			// Both should have the same sign AND be non-zero
 			return std::isfinite(left_sec_der) && std::isfinite(right_sec_der) &&
@@ -897,54 +925,54 @@ namespace MML {
 		IRealFunction& _f1;
 		IRealFunction& _f2;
 
+		static Real SampleStep(Real a, Real b, int numPoints) {
+			if (!std::isfinite(a) || !std::isfinite(b) || numPoints <= 0)
+				throw std::invalid_argument("Function comparison requires finite bounds and a positive number of points");
+			return (b - a) / numPoints;
+		}
+		/// The larger value; an undefined (NaN) difference is kept, not skipped.
+		static Real Larger(Real max, Real value) { return value > max || std::isnan(value) ? value : max; }
+		Real AbsDiff(Real x) const { return std::abs(_f1(x) - _f2(x)); }
+		Real RelDiff(Real x) const {
+			const Real value = _f1(x);
+			return value != 0 ? std::abs(value - _f2(x)) / std::abs(value) : Real(0);
+		}
+
 	public:
 		RealFunctionComparer(IRealFunction& f1, IRealFunction& f2)
 			: _f1(f1)
 			, _f2(f2) {}
 
-		Real getAbsDiffSum(Real a, Real b, int numPoints) {
-			Real step = (b - a) / numPoints;
+		/// Sums and averages use the numPoints samples a + i * (b - a) / numPoints for 0 <= i < numPoints.
+		/// The maxima also include b. Relative differences skip the points where the first function is zero.
+		Real getAbsDiffSum(Real a, Real b, int numPoints) const {
+			const Real step = SampleStep(a, b, numPoints);
 			Real sum = 0.0;
-
 			for (int i = 0; i < numPoints; i++)
-				sum += std::abs(_f1(a + i * step) - _f2(a + i * step));
-
+				sum += AbsDiff(a + i * step);
 			return sum;
 		}
-		Real getAbsDiffAvg(Real a, Real b, int numPoints) { return getAbsDiffSum(a, b, numPoints) / numPoints; }
-		Real getAbsDiffMax(Real a, Real b, int numPoints) {
-			Real step = (b - a) / numPoints;
-			Real max = std::abs(_f1(a) - _f2(a));
-
-			for (int i = 0; i < numPoints; i++) {
-				Real diff = std::abs(_f1(a + i * step) - _f2(a + i * step));
-				if (diff > max)
-					max = diff;
-			}
+		Real getAbsDiffAvg(Real a, Real b, int numPoints) const { return getAbsDiffSum(a, b, numPoints) / numPoints; }
+		Real getAbsDiffMax(Real a, Real b, int numPoints) const {
+			const Real step = SampleStep(a, b, numPoints);
+			Real max = AbsDiff(b);
+			for (int i = 0; i < numPoints; i++)
+				max = Larger(max, AbsDiff(a + i * step));
 			return max;
 		}
-		Real getRelDiffSum(Real a, Real b, int numPoints) {
-			Real step = (b - a) / numPoints;
+		Real getRelDiffSum(Real a, Real b, int numPoints) const {
+			const Real step = SampleStep(a, b, numPoints);
 			Real sum = 0.0;
-
 			for (int i = 0; i < numPoints; i++)
-				if (_f1(a + i * step) != 0.0)
-					sum += std::abs(_f1(a + i * step) - _f2(a + i * step)) / std::abs(_f1(a + i * step));
-
+				sum += RelDiff(a + i * step);
 			return sum;
 		}
-		Real getRelDiffAvg(Real a, Real b, int numPoints) { return getRelDiffSum(a, b, numPoints) / numPoints; }
-		Real getRelDiffMax(Real a, Real b, int numPoints) {
-			Real step = (b - a) / numPoints;
-			Real max = 0.0;
-
-			for (int i = 0; i < numPoints; i++) {
-				if (_f1(a + i * step) != 0.0) {
-					Real diff = std::abs(_f1(a + i * step) - _f2(a + i * step)) / std::abs(_f1(a + i * step));
-					if (diff > max)
-						max = diff;
-				}
-			}
+		Real getRelDiffAvg(Real a, Real b, int numPoints) const { return getRelDiffSum(a, b, numPoints) / numPoints; }
+		Real getRelDiffMax(Real a, Real b, int numPoints) const {
+			const Real step = SampleStep(a, b, numPoints);
+			Real max = RelDiff(b);
+			for (int i = 0; i < numPoints; i++)
+				max = Larger(max, RelDiff(a + i * step));
 			return max;
 		}
 

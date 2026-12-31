@@ -335,7 +335,9 @@ The first-derivative base steps in `DerivationBase.h`, with epsilon supplied by 
 
 Ordinary default overloads multiply the relevant base step by `max(1, |x|)`, or the
 corresponding input coordinate magnitude for partials (`|z|` for complex arguments).
-An explicit positive step is used unchanged. The Jacobian-specific conventions below
+An explicit positive step is used unchanged. `NDerAdaptive` starts with steps of 1 and |x|,
+reduces them and returns the value with the smallest error estimate, so it also works close
+to a singularity, such as `1/x` at 0.001, where a fixed step gives a wrong result. The Jacobian-specific conventions below
 are intentionally distinct.
 
 Surface second partials `NDer2_uu`, `NDer2_uw` and `NDer2_ww` instead use
@@ -391,8 +393,10 @@ std::cout << "Step used: " << result.step_used << '\n';
 evaluation points, and reject nonfinite callback values or final quotients with
 `NumericalMethodError`. The first method retains support for extremely small positive
 steps, including representable subnormals. The second method requires a positive finite
-representable `h²`, checked before callbacks; it involves real subtraction and remains
-subject to cancellation. Both propagate callback exceptions unchanged.
+representable `h²`, checked before callbacks. It evaluates `f(x ± h(1+i)/√2)` and takes
+`Im[sum]/h²`, with truncation error O(h⁴). The two imaginary parts nearly cancel, so the
+rounding error is about `ε|f'|/h`: unlike the first method, it needs a step of ordinary size.
+The default is `Precision::ComplexStepH2 * max(1, |x|)`. Both propagate callback exceptions unchanged.
 
 ### When to Use Custom h
 

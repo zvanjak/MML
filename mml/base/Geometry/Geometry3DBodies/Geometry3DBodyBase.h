@@ -183,7 +183,10 @@ namespace MML {
 				momentZ += tetrahedronVolume * centroid.Z();
 			}
 
-			if (std::abs(signedVolume) <= Precision::GeometryEpsilon)
+			Real size = 0.0;
+			for (const auto& triangle : triangles)
+				size = std::max({size, reference.Dist(triangle.Pnt1()), reference.Dist(triangle.Pnt2()), reference.Dist(triangle.Pnt3())});
+			if (!(std::abs(signedVolume) > Precision::RoundoffZeroThreshold * size * size * size))
 				throw GeometryError("Cannot calculate the center of a zero-volume surface mesh");
 			return Pnt3Cart(reference.X() + momentX / signedVolume, reference.Y() + momentY / signedVolume,
 				reference.Z() + momentZ / signedVolume);
@@ -202,14 +205,7 @@ namespace MML {
 		}
 
 		inline bool IsPointOnTriangle(const Pnt3Cart& point, const Triangle3D& triangle) {
-			const Vec3Cart edge1(triangle.Pnt1(), triangle.Pnt2());
-			const Vec3Cart edge2(triangle.Pnt1(), triangle.Pnt3());
-			const Vec3Cart normal = VectorProduct(edge1, edge2);
-			const Real normalLength = normal.NormL2();
-			if (normalLength <= Precision::GeometryEpsilon)
-				return false;
-			const Real distance = std::abs(ScalarProduct(Vec3Cart(triangle.Pnt1(), point), normal)) / normalLength;
-			return distance <= Precision::GeometryEpsilon && triangle.IsPointInside(point);
+			return triangle.IsPointInside(point);
 		}
 
 		inline bool IsInside(const Pnt3Cart& point, const std::vector<Triangle3D>& triangles) {

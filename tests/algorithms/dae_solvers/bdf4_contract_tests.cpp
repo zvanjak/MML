@@ -388,7 +388,9 @@ TEST_CASE("BDF4 propagates singular and nonlinear constraint failures without sa
 	CheckBDF4Statistics(result);
 	BDF4NonlinearDAE nonlinear;
 	auto config = BDF4AccuracyConfig(Real(0.125));
-	config.newton_tol = Real(1e-2);
+	config.newton_tol = Real(2e-2);
+	// Too few corrections to get from newton_tol down to constraint_tol
+	config.max_newton_iter = 1;
 	auto constrained = SolveDAEBDF4(nonlinear, 0, Vector<Real>{1}, Vector<Real>{1}, 1, config);
 	CHECK(constrained.status == AlgorithmStatus::NumericalInstability);
 	CHECK(constrained.failure_reason == DAEFailureReason::ConstraintViolation);

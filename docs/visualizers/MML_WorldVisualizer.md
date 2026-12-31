@@ -81,15 +81,15 @@ POINT 50 50 50  8  #FF4444
 ---
 
 ### `VECTOR`
-Renders an arrow (cylinder body + cone tip) representing a vector rooted at a position.
+Renders an arrow (cylinder body + cone tip) centered at a position. Use `VECTOR_AT_POINT`, with the same parameters, for an arrow that starts there.
 
 ```
-VECTOR <px> <py> <pz>  <vx> <vy> <vz>  <radius>  <color>
+VECTOR <cx> <cy> <cz>  <vx> <vy> <vz>  <radius>  <color>
 ```
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `px py pz` | float | Arrow base (origin of vector) |
+| `cx cy cz` | float | Center of the arrow |
 | `vx vy vz` | float | Vector components (determines direction **and** length) |
 | `radius` | float | Shaft radius |
 | `color` | hex | `#RRGGBB` |
@@ -201,7 +201,7 @@ When `opacity` is given as a separate parameter (for `PLANE` and `PATCH`), it mu
 MML_WORLD_SCENE 1
 TITLE My Scene
 
-# VECTOR px py pz  vx vy vz  radius color
+# VECTOR cx cy cz  vx vy vz  radius color
 VECTOR 0 0 0  100 0 0  3.0  #FF0000
 ```
 

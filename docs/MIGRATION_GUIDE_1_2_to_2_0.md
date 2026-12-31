@@ -2,6 +2,19 @@
 
 This guide documents breaking API changes in MinimalMathLibrary and provides migration paths for updating your code.
 
+## Exact/discrete arithmetic is optional
+
+`Combinatorics.h`, `NumberTheory.h` and `Rational.h` moved from `mml/base/`
+to `include/mml_ext/base/` in MML-Packages-Private. Link `MML_Ext` and change
+only those include prefixes to `mml_ext/`; namespaces, guards, notices and APIs
+are unchanged. There are no core forwarding headers or single-header copies.
+The complete [cookbook recipe 30](../../MML-Packages-Private/docs/mml_ext/ExactArithmeticCookbook.md),
+including its educational RSA warning, runs in both package docs apps with
+`--exact-arithmetic`. All dedicated tests and mixed regression/tolerance cases
+move with their implementation, including former single-header coverage.
+`mml/base/ExactInteger.h`, `Functions::FactorialInt` and generic
+`Algebra::FieldMatrixDeterminant` / `FieldMatrixInverse` remain core.
+
 ## Scalar namespace cleanup
 
 Global `Real` and `Complex` aliases and the `REAL(...)` macro are removed.
@@ -20,7 +33,7 @@ The extension aggregate is `mml_ext/base/Algebra_base.h`; namespaces, component
 guards and mathematical behavior are unchanged. There are no core forwarding
 headers, and these optional types are no longer in the core single header.
 
-Core `mml/base/Algebra_base.h` now aggregates only the retained Lie/rigid-motion
+Core `mml_ext/base/LieGroups_base.h` now aggregates only the retained Lie/rigid-motion
 types SO2, SO3, SE2 and SE3. Numerical `Polynom.h` also stays core.
 The shared generic `Algebra::FieldMatrixDeterminant` / `FieldMatrixInverse`
 routines remain core at `mml/algorithms/MatrixAlg/FieldMatrixAlgorithms.h`;
@@ -42,6 +55,8 @@ All deprecated methods remain functional but emit compiler warnings. They will b
 ---
 
 ## Version 2.1 update (October 2026) — matrix-family spellings
+
+These names first came out in the public release 2.0.2 (11 November 2026).
 
 Version 2.1 adopted a single naming convention for the whole library
 ([CONTRACT_POLICY.md §11](CONTRACT_POLICY.md#11-naming-convention)): *casing encodes the
@@ -370,6 +385,12 @@ The following methods now have `noexcept` specifier for better optimization:
 ### Graph
 - `numVertices()`, `isEmpty()`, `allowsSelfLoops()`
 
+The full graph subsystem now lives in MML-Packages-Private's `mml_ext` tree.
+Switch graph includes from `<mml/...>` to `<mml_ext/...>` and link `MML_Ext`.
+Namespaces, guards and implementations are unchanged; no core forwarding headers
+remain. All graph tests and runnable examples moved with the headers. See
+[graph algorithms](../../MML-Packages-Private/docs/mml_ext/GraphAlgorithms.md).
+
 ---
 
 ## Rationale
@@ -403,3 +424,15 @@ See [CONTRACT_POLICY.md §11](CONTRACT_POLICY.md#11-naming-convention) for the c
 
 Matrix inversion now belongs to algorithms, not base containers; see
 [the inversion and formatting migration](algorithms/MatrixInversionAndFormatting.md).
+
+
+### Optional geometry extraction
+
+Lie groups, typed differential geometry/forms/frames, vector spaces, Rank1Tensor and
+Geodesic now live in private MML-Packages-Private `include/mml_ext/`. Their tests,
+docs and runnable examples moved intact; link `MML_Ext` and change includes to `mml_ext/`.
+The old Lie-only `base/Algebra_base.h` is named `base/LieGroups_base.h` there to preserve
+the existing finite/discrete aggregate. Both original guards are retained.
+Core retains `core/Fields/CoordinateSingularities.h`, legacy field calculus/MetricTensor,
+coordinate transformations, Curves/Surfaces, vector types and Tensor2–5. No forwarding shims.
+Run either receiving documentation app with `--geometry`; arithmetic extraction is not part of this batch.

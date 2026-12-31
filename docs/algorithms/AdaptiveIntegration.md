@@ -1,7 +1,7 @@
 # Adaptive 2D/3D Integration
 
 This document describes the adaptive integration algorithms for 2D and 3D integrals
-using quadtree and octree subdivision with error-driven cell refinement.
+that refine the domain where the error is.
 
 ## Overview
 
@@ -10,10 +10,9 @@ computational effort where the integrand is difficult (peaks, rapid changes) and
 fewer evaluations in smooth regions.
 
 **Key Features:**
-- Quadtree-based 2D integration with local error estimation
-- Octree-based 3D integration with local error estimation  
+- 2D and 3D integration with an error estimate for each cell and each axis
 - Tensor-product Gauss-Kronrod (GK15) error estimation
-- Automatic cell subdivision where error exceeds tolerance
+- Cells are halved only along the axes that cause the error
 - Configurable tolerances, depth limits, and evaluation budgets
 
 ## API Reference
@@ -24,12 +23,12 @@ Refinement prioritizes the largest refinable cell error. Success requires the
 sum of retained leaf errors to satisfy
 `error <= max(tol_abs, tol_rel * abs(value))`; locally acceptable children alone
 cannot establish success. The retained frontier is re-summed before approval.
-Depth exhaustion, coordinate stagnation and exhausted work budgets are explicit
-nonconvergence outcomes, not successful partial integrations.
+Exhausted depth or evaluations, and cells that floating-point arithmetic cannot
+improve, are explicit nonconvergence outcomes, not successful partial integrations.
 
-Evaluation budgets are checked before work. A 2D GK15 root costs 225 calls and
-one complete quadtree replacement costs another 900; a 3D root costs 3,375 and
-an octree replacement another 27,000. Counts include discarded parent estimates.
+Evaluation budgets are checked before work. A 2D cell costs 225 calls and a 3D
+cell 3,375. Dividing a cell gives 2 parts for each axis that is halved, so 2 or 4
+new cells in 2D and 2, 4 or 8 in 3D. Counts include discarded parent estimates.
 If the next full replacement cannot fit, the previous complete-domain estimate
 and error are retained with `ResourceLimitExceeded`. If even the root cannot fit,
 there are no calls and no computed payload/estimate.
@@ -37,13 +36,17 @@ there are no calls and no computed payload/estimate.
 Both dimensions currently support only the GK15 tensor rule. Unsupported rule
 selections raise `NotImplementedError`, rather than silently selecting GK15.
 Finite nonnegative tolerances (at least one positive), nonnegative depth and a
-positive evaluation budget are required. The existing convention that a reversed
-or empty ND extent represents an empty domain is preserved.
+positive evaluation budget are required. Reversed bounds change the sign of the
+integral, as in 1D, and an empty extent gives zero.
 
 For adaptive 1D Gauss-Kronrod, accumulated error includes an arithmetic floor.
-Repeated lack of improvement yields `ToleranceUnachievable`; a cancelling
-integral does not receive success merely because its individual cells met local
-relative targets. These estimates still depend on sampled behavior and do not
+Cells whose error is at that floor, or whose nodes would coincide with their ends
+after another division, are kept as they are. If those cells alone exceed the
+tolerance, the status is `ToleranceUnachievable`, and the value is the best that
+the arithmetic allows: $1/\sqrt{x-1}$ on $[1,2]$ is accurate to about $10^{-7}$ in
+double, while $1/\sqrt{x}$ on $[0,1]$ converges, since numbers are finer near zero.
+A cancelling integral does not receive success merely because its individual cells
+met local relative targets. These estimates still depend on sampled behavior and do not
 certify arbitrary unsampled features.
 
 ### 2D Integration
@@ -91,28 +94,31 @@ Both `AdaptiveResult2D` and `AdaptiveResult3D` contain:
 | `value` | Real | Integral estimate (sum over all cells) |
 | `error_estimate` | Real | Accumulated error bound from all cells |
 | `function_evaluations` | int | Total number of function evaluations |
-| `cells_subdivided` | int | Number of quadtree/octree splits performed |
+| `cells_subdivided` | int | Number of cells divided |
 | `max_depth_reached` | int | Maximum subdivision depth reached |
 | `converged` | bool | True if total error < requested tolerance |
 
 ## Algorithm Details
 
-### Quadtree/Octree Subdivision
+### Refinement
 
 The algorithm proceeds as follows:
 
-1. **Initial Cell**: Apply tensor-product GK15 integration to entire domain
-2. **Error Check**: Compare cell error to tolerance × (cell_area / total_area)
-3. **Accept or Subdivide**: 
-   - If error ≤ scaled tolerance → accept cell result
-   - Otherwise → subdivide into 4 (2D) or 8 (3D) children and recurse
-4. **Accumulate**: Sum results from all converged leaf cells
+1. **Initial cell**: Apply the tensor-product GK15 rule to the entire domain
+2. **Global check**: Stop if the errors of all cells together meet the tolerance
+3. **Divide**: Otherwise halve the cell with the largest error along every axis whose
+   part of the error is at least a tenth of the largest one, and apply the rule to
+   the new cells
+4. **Repeat** from step 2
+
+An integrand that is difficult along one axis only, such as $\cos(y)/\sqrt{x}$, is
+therefore refined along that axis only. This picture shows a difficult corner:
 
 ```
     ┌─────────────────────────────┐
     │                             │
-    │    Error too large?         │
-    │    Subdivide into 4...      │
+    │    Largest error:           │
+    │    divide first             │
     │                             │
     ├──────────────┬──────────────┤
     │    ┌────┬───┐│              │
@@ -134,28 +140,17 @@ For 2D cells, we use full tensor-product Gauss-Kronrod quadrature:
 - **15×15 = 225** evaluations per cell (GK15 on each axis)
 - **Kronrod estimate**: Uses all 225 points with GK15 weights
 - **Gauss estimate**: Uses embedded G7 nodes (7×7 = 49 points)
-- **Error**: |Kronrod - Gauss| provides reliable error bound
+- **Error of an axis**: the change when only that axis uses the Gauss weights
+- **Error of the cell**: the sum over the axes, or |Kronrod - Gauss| if that is larger
 
 For 3D cells:
 - **15×15×15 = 3375** evaluations per cell
-- **Error**: |K15³ - G7³| comparison
+- **Error**: the same, with three axes
 
-This approach provides proper multi-dimensional error estimation, unlike simpler
-nested 1D integration which only gives per-dimension error bounds.
+### Tolerance
 
-### Tolerance Scaling
-
-Each cell's tolerance is scaled by its volume fraction:
-
-```
-cell_tolerance = max(abs_tol × (cell_volume / total_volume), 
-                     rel_tol × |cell_value|)
-```
-
-This ensures:
-- Small cells in subdivided regions have proportionally smaller tolerances
-- The sum of all cell errors respects the total requested tolerance
-- Relative tolerance handles functions with large values
+Only the whole integral has a tolerance, `max(tol_abs, tol_rel * |value|)`. It is
+compared with the sum of the errors of all cells.
 
 ## Examples
 
@@ -253,7 +248,7 @@ tolerances due to the discontinuity at the sphere boundary.
 | 2D | 225 | 1-10 cells | 10-100+ cells |
 | 3D | 3375 | 1-10 cells | 10-1000+ cells |
 
-**Memory**: O(max_depth) stack depth for recursion
+**Memory**: O(cells); there is no recursion
 
 **Complexity**: O(n × cells) where n is evaluations per cell
 
@@ -263,7 +258,7 @@ tolerances due to the discontinuity at the sphere boundary.
    (2D) or box (3D) domains. Variable-limit integration is planned.
 
 2. **Discontinuities**: Functions with sharp discontinuities may require 
-   special handling or domain decomposition.
+   special handling or domain decomposition, unless the jump is parallel to an axis.
 
 3. **3D evaluation cost**: Each 3D cell requires 3375 evaluations, which 
    can be expensive for deeply subdivided regions.

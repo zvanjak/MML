@@ -29,8 +29,10 @@ namespace MML {
 	///
 	/// Uses the stencil: f'(x) ≈ (-f(x+2h) + 8f(x+h) - 8f(x-h) + f(x-2h)) / (12h)
 	///
-	/// Each Jacobian column requires only 4 function evaluations regardless of
-	/// the output dimension, making this efficient for moderate-dimensional systems.
+	/// The step adapts to the size of each variable and to the domain of the equations: it is
+	/// checked against half the step and reduced until both agree. A Jacobian column usually takes
+	/// 8 function evaluations regardless of the output dimension, 16 for variables below 0.1.
+	/// A step given to the constructor is used as it is, with 4 evaluations per column.
 	///
 	/// @example
 	/// @code
@@ -54,7 +56,7 @@ namespace MML {
 	public:
 		/// @brief Construct adapter wrapping a DAE system.
 		/// @param system The DAE system to wrap (must outlive this adapter)
-		/// @param h Step size for finite differences (0 = auto-select optimal h ≈ ε^(1/5))
+		/// @param h Step size for finite differences (0 = adapt it to each variable)
 		explicit DAESystemNumericalJacobian(const IODESystemDAE& system, Real h = 0.0)
 			: _system(system), _h(h) {}
 
@@ -89,31 +91,9 @@ namespace MML {
 		                 Matrix<Real>& df_dx) const override
 		{
 			const int nDiff = getDiffDim();
-			const Real h = stepSize();
-			Vector<Real> x_pert = x;
-			Vector<Real> f_p2h(nDiff), f_ph(nDiff), f_mh(nDiff), f_m2h(nDiff);
-
-			for (int j = 0; j < nDiff; ++j)
-			{
-				const Real x_orig = x_pert[j];
-
-				x_pert[j] = x_orig + 2 * h;
-				_system.diffEqs(t, x_pert, y, f_p2h);
-
-				x_pert[j] = x_orig + h;
-				_system.diffEqs(t, x_pert, y, f_ph);
-
-				x_pert[j] = x_orig - h;
-				_system.diffEqs(t, x_pert, y, f_mh);
-
-				x_pert[j] = x_orig - 2 * h;
-				_system.diffEqs(t, x_pert, y, f_m2h);
-
-				x_pert[j] = x_orig;
-
-				for (int i = 0; i < nDiff; ++i)
-					df_dx(i, j) = (-f_p2h[i] + 8 * f_ph[i] - 8 * f_mh[i] + f_m2h[i]) / (12 * h);
-			}
+			differentiate(x, magnitude(x, y), nDiff, [&](const Vector<Real>& point, Vector<Real>& values) {
+				_system.diffEqs(t, point, y, values);
+			}, [&](int i, int j, Real value) { df_dx(i, j) = value; });
 		}
 
 		/// @brief Compute ∂f/∂y numerically (nDiff × nAlg matrix).
@@ -121,65 +101,19 @@ namespace MML {
 		                 Matrix<Real>& df_dy) const override
 		{
 			const int nDiff = getDiffDim();
-			const int nAlg = getAlgDim();
-			const Real h = stepSize();
-			Vector<Real> y_pert = y;
-			Vector<Real> f_p2h(nDiff), f_ph(nDiff), f_mh(nDiff), f_m2h(nDiff);
-
-			for (int j = 0; j < nAlg; ++j)
-			{
-				const Real y_orig = y_pert[j];
-
-				y_pert[j] = y_orig + 2 * h;
-				_system.diffEqs(t, x, y_pert, f_p2h);
-
-				y_pert[j] = y_orig + h;
-				_system.diffEqs(t, x, y_pert, f_ph);
-
-				y_pert[j] = y_orig - h;
-				_system.diffEqs(t, x, y_pert, f_mh);
-
-				y_pert[j] = y_orig - 2 * h;
-				_system.diffEqs(t, x, y_pert, f_m2h);
-
-				y_pert[j] = y_orig;
-
-				for (int i = 0; i < nDiff; ++i)
-					df_dy(i, j) = (-f_p2h[i] + 8 * f_ph[i] - 8 * f_mh[i] + f_m2h[i]) / (12 * h);
-			}
+			differentiate(y, magnitude(x, y), nDiff, [&](const Vector<Real>& point, Vector<Real>& values) {
+				_system.diffEqs(t, x, point, values);
+			}, [&](int i, int j, Real value) { df_dy(i, j) = value; });
 		}
 
 		/// @brief Compute ∂g/∂x numerically (nAlg × nDiff matrix).
 		void jacobian_gx(Real t, const Vector<Real>& x, const Vector<Real>& y,
 		                 Matrix<Real>& dg_dx) const override
 		{
-			const int nDiff = getDiffDim();
 			const int nAlg = getAlgDim();
-			const Real h = stepSize();
-			Vector<Real> x_pert = x;
-			Vector<Real> g_p2h(nAlg), g_ph(nAlg), g_mh(nAlg), g_m2h(nAlg);
-
-			for (int j = 0; j < nDiff; ++j)
-			{
-				const Real x_orig = x_pert[j];
-
-				x_pert[j] = x_orig + 2 * h;
-				_system.algConstraints(t, x_pert, y, g_p2h);
-
-				x_pert[j] = x_orig + h;
-				_system.algConstraints(t, x_pert, y, g_ph);
-
-				x_pert[j] = x_orig - h;
-				_system.algConstraints(t, x_pert, y, g_mh);
-
-				x_pert[j] = x_orig - 2 * h;
-				_system.algConstraints(t, x_pert, y, g_m2h);
-
-				x_pert[j] = x_orig;
-
-				for (int i = 0; i < nAlg; ++i)
-					dg_dx(i, j) = (-g_p2h[i] + 8 * g_ph[i] - 8 * g_mh[i] + g_m2h[i]) / (12 * h);
-			}
+			differentiate(x, magnitude(x, y), nAlg, [&](const Vector<Real>& point, Vector<Real>& values) {
+				_system.algConstraints(t, point, y, values);
+			}, [&](int i, int j, Real value) { dg_dx(i, j) = value; });
 		}
 
 		/// @brief Compute ∂g/∂y numerically (nAlg × nAlg matrix).
@@ -187,31 +121,9 @@ namespace MML {
 		                 Matrix<Real>& dg_dy) const override
 		{
 			const int nAlg = getAlgDim();
-			const Real h = stepSize();
-			Vector<Real> y_pert = y;
-			Vector<Real> g_p2h(nAlg), g_ph(nAlg), g_mh(nAlg), g_m2h(nAlg);
-
-			for (int j = 0; j < nAlg; ++j)
-			{
-				const Real y_orig = y_pert[j];
-
-				y_pert[j] = y_orig + 2 * h;
-				_system.algConstraints(t, x, y_pert, g_p2h);
-
-				y_pert[j] = y_orig + h;
-				_system.algConstraints(t, x, y_pert, g_ph);
-
-				y_pert[j] = y_orig - h;
-				_system.algConstraints(t, x, y_pert, g_mh);
-
-				y_pert[j] = y_orig - 2 * h;
-				_system.algConstraints(t, x, y_pert, g_m2h);
-
-				y_pert[j] = y_orig;
-
-				for (int i = 0; i < nAlg; ++i)
-					dg_dy(i, j) = (-g_p2h[i] + 8 * g_ph[i] - 8 * g_mh[i] + g_m2h[i]) / (12 * h);
-			}
+			differentiate(y, magnitude(x, y), nAlg, [&](const Vector<Real>& point, Vector<Real>& values) {
+				_system.algConstraints(t, x, point, values);
+			}, [&](int i, int j, Real value) { dg_dy(i, j) = value; });
 		}
 
 		/// @brief Compute all four Jacobians efficiently.
@@ -222,88 +134,118 @@ namespace MML {
 		                  Matrix<Real>& df_dx, Matrix<Real>& df_dy,
 		                  Matrix<Real>& dg_dx, Matrix<Real>& dg_dy) const override
 		{
-			const int nDiff = getDiffDim();
-			const int nAlg = getAlgDim();
-			const Real h = stepSize();
-
-			// Compute ∂f/∂x and ∂g/∂x together (perturb x, evaluate both f and g)
-			{
-				Vector<Real> x_pert = x;
-				Vector<Real> f_p2h(nDiff), f_ph(nDiff), f_mh(nDiff), f_m2h(nDiff);
-				Vector<Real> g_p2h(nAlg), g_ph(nAlg), g_mh(nAlg), g_m2h(nAlg);
-
-				for (int j = 0; j < nDiff; ++j)
-				{
-					const Real x_orig = x_pert[j];
-
-					x_pert[j] = x_orig + 2 * h;
-					_system.diffEqs(t, x_pert, y, f_p2h);
-					_system.algConstraints(t, x_pert, y, g_p2h);
-
-					x_pert[j] = x_orig + h;
-					_system.diffEqs(t, x_pert, y, f_ph);
-					_system.algConstraints(t, x_pert, y, g_ph);
-
-					x_pert[j] = x_orig - h;
-					_system.diffEqs(t, x_pert, y, f_mh);
-					_system.algConstraints(t, x_pert, y, g_mh);
-
-					x_pert[j] = x_orig - 2 * h;
-					_system.diffEqs(t, x_pert, y, f_m2h);
-					_system.algConstraints(t, x_pert, y, g_m2h);
-
-					x_pert[j] = x_orig;
-
-					for (int i = 0; i < nDiff; ++i)
-						df_dx(i, j) = (-f_p2h[i] + 8 * f_ph[i] - 8 * f_mh[i] + f_m2h[i]) / (12 * h);
-
-					for (int i = 0; i < nAlg; ++i)
-						dg_dx(i, j) = (-g_p2h[i] + 8 * g_ph[i] - 8 * g_mh[i] + g_m2h[i]) / (12 * h);
-				}
-			}
-
-			// Compute ∂f/∂y and ∂g/∂y together (perturb y, evaluate both f and g)
-			{
-				Vector<Real> y_pert = y;
-				Vector<Real> f_p2h(nDiff), f_ph(nDiff), f_mh(nDiff), f_m2h(nDiff);
-				Vector<Real> g_p2h(nAlg), g_ph(nAlg), g_mh(nAlg), g_m2h(nAlg);
-
-				for (int j = 0; j < nAlg; ++j)
-				{
-					const Real y_orig = y_pert[j];
-
-					y_pert[j] = y_orig + 2 * h;
-					_system.diffEqs(t, x, y_pert, f_p2h);
-					_system.algConstraints(t, x, y_pert, g_p2h);
-
-					y_pert[j] = y_orig + h;
-					_system.diffEqs(t, x, y_pert, f_ph);
-					_system.algConstraints(t, x, y_pert, g_ph);
-
-					y_pert[j] = y_orig - h;
-					_system.diffEqs(t, x, y_pert, f_mh);
-					_system.algConstraints(t, x, y_pert, g_mh);
-
-					y_pert[j] = y_orig - 2 * h;
-					_system.diffEqs(t, x, y_pert, f_m2h);
-					_system.algConstraints(t, x, y_pert, g_m2h);
-
-					y_pert[j] = y_orig;
-
-					for (int i = 0; i < nDiff; ++i)
-						df_dy(i, j) = (-f_p2h[i] + 8 * f_ph[i] - 8 * f_mh[i] + f_m2h[i]) / (12 * h);
-
-					for (int i = 0; i < nAlg; ++i)
-						dg_dy(i, j) = (-g_p2h[i] + 8 * g_ph[i] - 8 * g_mh[i] + g_m2h[i]) / (12 * h);
-				}
-			}
+			const int nDiff = getDiffDim(), nAlg = getAlgDim();
+			Vector<Real> f(nDiff), g(nAlg);
+			auto evaluate = [&](const Vector<Real>& pointX, const Vector<Real>& pointY, Vector<Real>& values) {
+				_system.diffEqs(t, pointX, pointY, f);
+				_system.algConstraints(t, pointX, pointY, g);
+				for (int i = 0; i < nDiff; ++i) values[i] = f[i];
+				for (int i = 0; i < nAlg; ++i) values[nDiff + i] = g[i];
+			};
+			differentiate(x, magnitude(x, y), nDiff + nAlg, [&](const Vector<Real>& point, Vector<Real>& values) { evaluate(point, y, values); },
+				[&](int i, int j, Real value) { (i < nDiff ? df_dx(i, j) : dg_dx(i - nDiff, j)) = value; });
+			differentiate(y, magnitude(x, y), nDiff + nAlg, [&](const Vector<Real>& point, Vector<Real>& values) { evaluate(x, point, values); },
+				[&](int i, int j, Real value) { (i < nDiff ? df_dy(i, j) : dg_dy(i - nDiff, j)) = value; });
 		}
 
 	private:
-		Real stepSize() const
+		/// Derivatives of all outputs with respect to one variable, with their estimated errors. The error is
+		/// infinite where the derivative is not finite, and where the output did not change: a step that
+		/// disappears in the rounding of the other terms looks like a derivative of zero.
+		struct Column {
+			Vector<Real> value, error;
+		};
+
+		/// Size of the terms that an equation may add up, at least 1. It tells how many digits of a small
+		/// step survive: a constraint is near zero although its terms are not.
+		static Real magnitude(const Vector<Real>& x, const Vector<Real>& y)
 		{
-			if (_h > 0.0) return _h;
-			return std::pow(std::numeric_limits<Real>::epsilon(), MML::Real(0.2));
+			Real size = 1;
+			for (Real value : x) size = std::max(size, std::abs(value));
+			for (Real value : y) size = std::max(size, std::abs(value));
+			return size;
+		}
+
+		/// 4th-order central difference with step h.
+		/// @param terms Size of the terms in the equations, for the rounding errors
+		template<class Evaluate>
+		static Column difference(Evaluate& evaluate, Vector<Real>& point, int j, int outputs, Real h, Real terms = 0)
+		{
+			Vector<Real> p2h(outputs), ph(outputs), mh(outputs), m2h(outputs);
+			const Real original = point[j];
+			point[j] = original + 2 * h; evaluate(point, p2h);
+			point[j] = original + h;     evaluate(point, ph);
+			point[j] = original - h;     evaluate(point, mh);
+			point[j] = original - 2 * h; evaluate(point, m2h);
+			point[j] = original;
+			Column column{Vector<Real>(outputs), Vector<Real>(outputs)};
+			for (int i = 0; i < outputs; ++i) {
+				const bool unchanged = std::isfinite(ph[i]) && p2h[i] == ph[i] && ph[i] == mh[i] && mh[i] == m2h[i];
+				column.value[i] = unchanged ? Real(0) : (-p2h[i] + 8 * ph[i] - 8 * mh[i] + m2h[i]) / (12 * h);
+				column.error[i] = unchanged ? std::numeric_limits<Real>::infinity()
+					: std::numeric_limits<Real>::epsilon() * (std::abs(ph[i]) + std::abs(mh[i]) + terms) / h;	// rounding
+			}
+			return column;
+		}
+
+		/// Shrinks the step, starting at firstStep, until halving it does not change the derivatives.
+		template<class Evaluate>
+		static Column refine(Evaluate& evaluate, Vector<Real>& point, int j, int outputs, Real firstStep, Real terms)
+		{
+			constexpr int maxRefinements = 16;
+			constexpr Real shrink = Real(1) / 8;
+			const Real accuracy = std::sqrt(std::numeric_limits<Real>::epsilon());
+			Column best{Vector<Real>(outputs), Vector<Real>(outputs)};
+			for (int i = 0; i < outputs; ++i) {
+				best.value[i] = std::numeric_limits<Real>::quiet_NaN();
+				best.error[i] = std::numeric_limits<Real>::infinity();
+			}
+			Real h = firstStep;
+			for (int k = 0; k < maxRefinements && point[j] + h / 2 != point[j]; ++k, h *= shrink) {
+				const Column coarse = difference(evaluate, point, j, outputs, h, terms);
+				const Column fine = difference(evaluate, point, j, outputs, h / 2, terms);
+				bool done = true;
+				for (int i = 0; i < outputs; ++i) {
+					const Real error = std::abs(fine.value[i] - coarse.value[i]) + fine.error[i];
+					if (std::isfinite(error) && error < best.error[i]) {
+						best.value[i] = fine.value[i];
+						best.error[i] = error;
+					} else if (fine.value[i] == 0 && coarse.value[i] == 0 && std::isnan(best.value[i])) {
+						best.value[i] = 0;		// no change at all
+					}
+					// Once rounding dominates, a smaller step only makes it worse.
+					done = done && !std::isnan(best.value[i]) &&
+						(best.error[i] <= accuracy * std::abs(best.value[i]) || best.error[i] <= 4 * fine.error[i]);
+				}
+				if (done) break;
+			}
+			return best;
+		}
+
+		template<class Evaluate, class Store>
+		void differentiate(const Vector<Real>& at, Real terms, int outputs, Evaluate&& evaluate, Store&& store) const
+		{
+			const Real unitStep = std::pow(std::numeric_limits<Real>::epsilon(), MML::Real(0.2));
+			Vector<Real> point = at;
+			for (int j = 0; j < point.size(); ++j) {
+				if (_h > 0) {
+					const Column column = difference(evaluate, point, j, outputs, _h);
+					for (int i = 0; i < outputs; ++i) store(i, j, column.value[i]);
+					continue;
+				}
+				// The variable may be small because of its units, or be passing through zero. Its own size is the
+				// safer step; the unit step is used where it agrees and is more accurate.
+				const Real size = std::abs(point[j]);
+				Column best = refine(evaluate, point, j, outputs, unitStep * (size > 0 ? size : Real(1)), size > 0 && size < Real(0.1) ? terms : Real(0));
+				if (size > 0 && size < Real(0.1)) {
+					const Column unit = refine(evaluate, point, j, outputs, unitStep, 0);
+					for (int i = 0; i < outputs; ++i) {
+						const bool agrees = !std::isfinite(best.error[i]) || std::abs(unit.value[i] - best.value[i]) <= 3 * best.error[i];
+						if (agrees && unit.error[i] < best.error[i]) best.value[i] = unit.value[i];
+					}
+				}
+				for (int i = 0; i < outputs; ++i) store(i, j, best.value[i]);
+			}
 		}
 	};
 

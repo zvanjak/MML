@@ -44,12 +44,10 @@ public:
         invDiag_.resize(diag.size());
         
         for (size_t i = 0; i < diag.size(); ++i) {
-            // Guard against zero or near-zero diagonal
-            if (std::abs(diag[i]) > PrecisionValues<T>::RoundoffZeroThreshold) {
-                invDiag_[i] = T(1) / diag[i];
-            } else {
-                invDiag_[i] = T(1);  // Fall back to identity for this row
-            }
+            // Only a zero diagonal (or one without a representable inverse) falls back to identity.
+            // A small one is legitimate: its size depends on the units of the matrix.
+            const T inverse = diag[i] == T(0) ? T(1) : T(1) / diag[i];
+            invDiag_[i] = std::isfinite(std::abs(inverse)) ? inverse : T(1);
         }
     }
 
@@ -307,11 +305,7 @@ public:
 				for (int k = diagPtr[i] + 1; k < rowPtr[i + 1]; ++k) {
 					sum -= values[k] * z[colIdx[k]];
 				}
-				if (diagPtr[i] >= 0 && std::abs(values[diagPtr[i]]) > PrecisionValues<T>::RoundoffZeroThreshold) {
-					z[i] = sum / values[diagPtr[i]];
-				} else {
-					z[i] = sum; // Fallback for zero diagonal
-				}
+				z[i] = sum / values[diagPtr[i]]; // setup() guarantees a nonzero pivot
 			}
 		}
 };

@@ -67,6 +67,17 @@ namespace MML::detail {
 			return s;
 		};
 
+		// Close eigenvalues make the entries grow by up to 1/eps in every row
+		auto limitGrowth = [&](int from) {
+			const Real limit = std::sqrt(std::sqrt(std::numeric_limits<Real>::max()));
+			Real largest = 0;
+			for (int j = from; j <= std::min(from + 1, top); j++)
+				largest = std::max({largest, std::abs(x[j].real()), std::abs(x[j].imag())});
+			if (largest > limit && std::isfinite(largest))
+				for (int j = from; j <= top; j++)
+					x[j] /= largest;
+		};
+
 		int i = blockStart - 1;
 		while (i >= 0) {
 			const bool coupled = (i > 0) && (T(i, i - 1) != static_cast<MML::Real>(0.0));
@@ -75,6 +86,7 @@ namespace MML::detail {
 				if (std::abs(denom) < smin)
 					denom = C(smin, static_cast<MML::Real>(0.0));
 				x[i] = -rowSum(i, i + 1) / denom;
+				limitGrowth(i);
 				i -= 1;
 			} else {
 				// Rows i-1, i form a 2x2 block: solve
@@ -86,11 +98,25 @@ namespace MML::detail {
 				const C d = C(T(i, i), static_cast<MML::Real>(0.0)) - lambda;
 				const C r0 = -rowSum(i - 1, i + 1);
 				const C r1 = -rowSum(i, i + 1);
-				C det = a * d - b * c;
-				if (std::abs(det) < smin * smin)
-					det = C(smin * smin, static_cast<MML::Real>(0.0));
-				x[i - 1] = (r0 * d - b * r1) / det;
-				x[i] = (a * r1 - c * r0) / det;
+				// Elimination with complete pivoting (LAPACK dlaln2). Cramer's rule loses all digits when
+				// lambda is close to the eigenvalues of this block.
+				C m[2][2] = {{a, b}, {c, d}}, rhs[2] = {r0, r1};
+				int row = 0, col = 0;
+				for (int p = 0; p < 2; p++)
+					for (int q = 0; q < 2; q++)
+						if (std::abs(m[p][q]) > std::abs(m[row][col])) {
+							row = p;
+							col = q;
+						}
+				const C pivot = m[row][col]; // not zero, since c is not
+				const C factor = m[1 - row][col] / pivot;
+				C rest = m[1 - row][1 - col] - factor * m[row][1 - col];
+				if (std::abs(rest) < smin)
+					rest = C(smin, static_cast<MML::Real>(0.0));
+				const C second = (rhs[1 - row] - factor * rhs[row]) / rest;
+				x[i - 1 + (1 - col)] = second;
+				x[i - 1 + col] = (rhs[row] - m[row][1 - col] * second) / pivot;
+				limitGrowth(i - 1);
 				i -= 2;
 			}
 		}
@@ -98,11 +124,10 @@ namespace MML::detail {
 
 	/// Normalise a complex vector to unit Euclidean norm (||Re||² + ||Im||² = 1).
 	inline void NormalizeComplexVector(std::vector<std::complex<Real>>& x) {
-		Real norm = static_cast<MML::Real>(0.0);
+		Real norm = 0;
 		for (const auto& v : x)
-			norm += std::norm(v);
-		norm = std::sqrt(norm);
-		if (norm > PrecisionValues<Real>::DivisionSafetyThreshold)
+			norm = std::hypot(norm, std::abs(v)); // squares of small entries would underflow
+		if (norm > 0)
 			for (auto& v : x)
 				v /= norm;
 	}
@@ -151,14 +176,19 @@ namespace MML::detail {
 		auto blockVector = [&](C lambda, std::vector<C>& x) {
 			const C v0 = C(b, static_cast<MML::Real>(0.0)), v1 = lambda - a;
 			const C w0 = lambda - d, w1 = C(c, static_cast<MML::Real>(0.0));
-			if (std::norm(w0) + std::norm(w1) > std::norm(v0) + std::norm(v1)) {
+			if (std::max(std::abs(w0), std::abs(w1)) > std::max(std::abs(v0), std::abs(v1))) {
 				x[k] = w0;
 				x[k + 1] = w1;
 			} else {
 				x[k] = v0;
 				x[k + 1] = v1;
 			}
-			if (std::norm(x[k]) + std::norm(x[k + 1]) < PrecisionValues<Real>::DivisionSafetyThreshold)
+			// Entries of size one: a block with tiny entries must not get a tiny vector, or be taken for zero
+			const Real largest = std::max(std::abs(x[k]), std::abs(x[k + 1]));
+			if (largest > 0) {
+				x[k] /= largest;
+				x[k + 1] /= largest;
+			} else
 				x[k] = C(static_cast<MML::Real>(1.0), static_cast<MML::Real>(0.0)); // a == d, b == c == 0: any vector in the block works
 		};
 
@@ -210,7 +240,7 @@ namespace MML::detail {
 			if (i < n - 1) {
 				Real subdiag = std::abs(T(i + 1, i));
 				Real diagSum = std::abs(T(i, i)) + std::abs(T(i + 1, i + 1));
-				is2x2 = (subdiag >= tol * std::max(diagSum, static_cast<MML::Real>(1.0)) && subdiag >= PrecisionValues<Real>::DivisionSafetyThreshold);
+				is2x2 = (subdiag >= tol * std::max(diagSum, static_cast<MML::Real>(1.0)) && subdiag != 0);
 			}
 
 			if (!is2x2) {

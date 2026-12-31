@@ -311,6 +311,8 @@ TEST_CASE("DAE::BackwardEuler_reports_constraint_violation", "[dae][diagnostics]
 	config.step_size = static_cast<MML::Real>(0.1);
 	config.newton_tol = static_cast<MML::Real>(1e-4);
 	config.constraint_tol = static_cast<MML::Real>(1e-12);
+	// Too few corrections to get from newton_tol down to constraint_tol
+	config.max_newton_iter = 2;
 	auto result = SolveDAEBackwardEuler(system, static_cast<MML::Real>(0.0), x, y, static_cast<MML::Real>(0.1), config);
 	REQUIRE(result.status == AlgorithmStatus::NumericalInstability);
 	REQUIRE(result.failure_reason == DAEFailureReason::ConstraintViolation);

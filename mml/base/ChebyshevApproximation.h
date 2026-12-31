@@ -417,6 +417,7 @@ namespace MML {
 
 		// Print coefficients for debugging
 		void PrintCoefficients(std::ostream& os = std::cout, int precision = 10) const {
+			PrintFormatting::StreamState state(os);
 			os << "ChebyshevApproximation on [" << _a << ", " << _b << "]" << std::endl;
 			os << "Coefficients (" << _coef.size() << " stored, " << _m << " used):" << std::endl;
 			os << std::scientific << std::setprecision(precision);

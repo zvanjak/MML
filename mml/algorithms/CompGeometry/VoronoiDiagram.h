@@ -47,7 +47,7 @@ struct VoronoiDiagram {
 	std::vector<Point2Cartesian> sites;     ///< Original input points
 	std::vector<Point2Cartesian> vertices;  ///< Voronoi vertices (circumcenters)
 	std::vector<VoronoiEdge> edges;         ///< Voronoi edges
-	std::vector<std::vector<int>> cells;    ///< Vertex indices for each cell (CCW order)
+	std::vector<std::vector<int>> cells;    ///< Vertex indices for each cell (CCW order; an unbounded cell is open between last and first)
 	std::vector<bool> cellIsInfinite;       ///< True if cell extends to infinity
 
 	int NumSites() const { return static_cast<int>(sites.size()); }
@@ -275,12 +275,12 @@ public:
 		vd.cells.resize(n);
 		vd.cellIsInfinite.resize(n, false);
 		
-		// Build map from site to triangles containing it
-		std::vector<std::vector<int>> siteToTriangles(n);
+		// Build map from site to one triangle containing it
+		std::vector<int> siteToTriangle(n, -1);
 		for (int t = 0; t < dt.NumTriangles(); t++) {
 			for (int v : dt.triangles[t]) {
 				if (v >= 0 && v < n) {
-					siteToTriangles[v].push_back(t);
+					siteToTriangle[v] = t;
 				}
 			}
 		}
@@ -338,65 +338,32 @@ public:
 		
 		// Build cell vertex lists (circumcenters around each site in CCW order)
 		for (int s = 0; s < n; s++) {
-			const auto& triangles = siteToTriangles[s];
-			if (triangles.empty()) {
+			if (siteToTriangle[s] < 0) {
 				vd.cellIsInfinite[s] = true;
 				continue;
 			}
-			
-			// Order triangles around the site
-			std::vector<int> ordered;
-			std::vector<bool> used(triangles.size(), false);
-			
-			// Start with first triangle
-			ordered.push_back(triangles[0]);
-			used[0] = true;
-			
-			// Try to build a chain
-			for (size_t iter = 0; iter < triangles.size() - 1; iter++) {
-				int lastTri = ordered.back();
-				bool found = false;
-				
-				for (size_t i = 0; i < triangles.size(); i++) {
-					if (used[i]) continue;
-					int candTri = triangles[i];
-					
-					// Check if triangles share an edge (are neighbors)
-					for (int edge = 0; edge < 3; edge++) {
-						if (dt.neighbors[lastTri][edge] == candTri) {
-							ordered.push_back(candTri);
-							used[i] = true;
-							found = true;
-							break;
-						}
-					}
-					if (found) break;
-				}
-				
-				if (!found) {
-					// Gap in the chain - cell is infinite
-					vd.cellIsInfinite[s] = true;
-					break;
-				}
-			}
-			
-			// Check if chain closes (first and last triangles are neighbors)
-			if (ordered.size() == triangles.size() && ordered.size() >= 2) {
-				int first = ordered.front();
-				int last = ordered.back();
-				bool closes = false;
-				for (int edge = 0; edge < 3; edge++) {
-					if (dt.neighbors[last][edge] == first) {
-						closes = true;
-						break;
-					}
-				}
-				if (!closes) {
-					vd.cellIsInfinite[s] = true;
-				}
-			}
-			
-			vd.cells[s] = ordered;
+			// Around a corner of a CCW triangle, the clockwise neighbor is across the edge that
+			// starts there and the counter-clockwise neighbor across the edge that ends there.
+			const auto neighbor = [&](int t, int edgeOffset) {
+				const auto& tri = dt.triangles[t];
+				const int corner = tri[0] == s ? 0 : tri[1] == s ? 1 : 2;
+				return dt.neighbors[t][(corner + edgeOffset) % 3];
+			};
+
+			// An unbounded cell starts at its most clockwise triangle, so that one turn visits all
+			int start = siteToTriangle[s];
+			for (int t = neighbor(start, 0); t >= 0 && t != siteToTriangle[s]; t = neighbor(t, 0))
+				start = t;
+			if (neighbor(start, 0) < 0)
+				vd.cellIsInfinite[s] = true;
+			else
+				start = siteToTriangle[s];
+
+			int t = start;
+			do {
+				vd.cells[s].push_back(t);
+				t = neighbor(t, 2);
+			} while (t >= 0 && t != start);
 		}
 		for (int s = 0; s < n; ++s) {
 			if (representative[s] != s) {

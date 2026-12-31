@@ -102,7 +102,7 @@ namespace MML::Tests::Core::SurfaceStepContracts {
 						CHECK(estimates[partial] / radius <= budget);
 					}
 					CHECK(std::abs(sphere.GaussianCurvature(u, w) * radius * radius - 1) <= budget);
-					CHECK(std::abs(sphere.MeanCurvature(u, w) * radius + 1) <= budget);
+					CHECK(std::abs(sphere.MeanCurvature(u, w) * radius - 1) <= budget);
 				}
 	}
 

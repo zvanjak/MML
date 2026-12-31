@@ -94,3 +94,24 @@ TEST_CASE("Vector resize retains default construction and move-only element supp
 	values.resize(0);
 	CHECK(values.empty());
 }
+
+TEST_CASE("Vector resize grows geometrically and zeroes reused storage", "[Vector][resize-contract]") {
+	MML::Vector<MML::Real> v(3, MML::Real(7));
+	v.resize(1);
+	v.resize(3);                              // within the capacity
+	REQUIRE(v[0] == MML::Real(7));
+	REQUIRE(v[1] == MML::Real(0));
+	REQUIRE(v[2] == MML::Real(0));
+
+	MML::Vector<MML::Real> grown;
+	int moves = 0;
+	const MML::Real* data = nullptr;
+	for (int n = 1; n <= 4096; ++n) {
+		grown.resize(n);
+		if (&grown[0] != data) { ++moves; data = &grown[0]; }
+		grown[n - 1] = static_cast<MML::Real>(n);
+	}
+	REQUIRE(moves <= 13);                     // a doubling each time, not one move per element
+	REQUIRE(grown[0] == MML::Real(1));
+	REQUIRE(grown[4095] == MML::Real(4096));
+}

@@ -38,12 +38,23 @@ namespace MML
 		static inline T Cos(T x) { return std::cos(x); }
 		template<typename T>
 		static inline T Sec(T x) { T c = std::cos(x); if (std::abs(c) < std::numeric_limits<decltype(std::abs(c))>::epsilon()) throw DomainError("Sec: cos(x) is zero"); return T{1} / c; }
+		namespace detail
+		{
+			/// Is value = sin(x), tan(x), sinh(x) or tanh(x) zero up to rounding? Close to x = 0 all of them equal x,
+			/// so only x = 0 itself counts there.
+			template<typename T>
+			bool IsZeroUpToRounding(const T& value, const T& x)
+			{
+				using Magnitude = decltype(std::abs(value));
+				return std::abs(value) <= std::numeric_limits<Magnitude>::epsilon() * std::min(Magnitude(1), Magnitude(std::abs(x)));
+			}
+		}
 		template<typename T>
-		static inline T Csc(T x) { T s = std::sin(x); if (std::abs(s) < std::numeric_limits<decltype(std::abs(s))>::epsilon()) throw DomainError("Csc: sin(x) is zero"); return T{1} / s; }
+		static inline T Csc(T x) { T s = std::sin(x); if (detail::IsZeroUpToRounding(s, x)) throw DomainError("Csc: sin(x) is zero"); return T{1} / s; }
 		template<typename T>
 		static inline T Tan(T x) { return std::tan(x); }
 		template<typename T>
-		static inline T Ctg(T x) { T t = std::tan(x); if (std::abs(t) < std::numeric_limits<decltype(std::abs(t))>::epsilon()) throw DomainError("Ctg: tan(x) is zero"); return T{1} / t; }
+		static inline T Ctg(T x) { T t = std::tan(x); if (detail::IsZeroUpToRounding(t, x)) throw DomainError("Ctg: tan(x) is zero"); return T{1} / t; }
 
 		template<typename T>
 		static inline T Exp(T x) { return std::exp(x); }
@@ -63,11 +74,11 @@ namespace MML
 		template<typename T>
 		static inline T Sech(T x) { return T{1} / std::cosh(x); }
 		template<typename T>
-		static inline T Csch(T x) { T s = std::sinh(x); if (std::abs(s) < std::numeric_limits<decltype(std::abs(s))>::epsilon()) throw DomainError("Csch: sinh(x) is zero"); return T{1} / s; }
+		static inline T Csch(T x) { T s = std::sinh(x); if (detail::IsZeroUpToRounding(s, x)) throw DomainError("Csch: sinh(x) is zero"); return T{1} / s; }
 		template<typename T>
 		static inline T Tanh(T x) { return std::tanh(x); }
 		template<typename T>
-		static inline T Ctgh(T x) { T t = std::tanh(x); if (std::abs(t) < std::numeric_limits<decltype(std::abs(t))>::epsilon()) throw DomainError("Ctgh: tanh(x) is zero"); return T{1} / t; }
+		static inline T Ctgh(T x) { T t = std::tanh(x); if (detail::IsZeroUpToRounding(t, x)) throw DomainError("Ctgh: tanh(x) is zero"); return T{1} / t; }
 
 		template<typename T>
 		static inline T Asin(T x) { return std::asin(x); }
@@ -105,7 +116,6 @@ namespace MML
 		static inline Real Ellint_1(Real k, Real phi) { return std::ellint_1(k, phi); }
 		static inline Real Ellint_2(Real k, Real phi) { return std::ellint_2(k, phi); }
 		static inline Real Ellint_3(Real k, Real n, Real phi) { return std::ellint_3(k, n, phi); }
-		static inline Real Comp_ellint_1(Real x) { return std::comp_ellint_1(x); }
 		static inline Real Comp_ellint_3(Real k, Real n) { return std::comp_ellint_3(k, n); }
 
 		// Bessel functions
@@ -237,20 +247,28 @@ namespace MML
 			return K * P_lm;
 		}
 
-		// Complete elliptic integral of the first kind K(k) using AGM
-		static inline Real Comp_ellint_1(Real k) {
-			Real a = 1.0, b = std::sqrt(1.0 - k * k);
-			while (std::abs(a - b) > PrecisionValues<Real>::AGMConvergenceTolerance) {
-				Real temp = (a + b) / 2.0;
-				b = std::sqrt(a * b);
-				a = temp;
-			}
-			return Constants::PI / (2.0 * a);
-		}
-
 		// Note: More special functions (Bessel, Beta, etc.) can be added here if needed.
 		// For now, use MML's own implementations from mml/algorithms/ for those.
 #endif
+
+		/// @brief Complete elliptic integral of the first kind K(k), infinite at |k| = 1.
+		/// @throws DomainError for |k| > 1
+		// Shared AGM implementation: the native versions differ at |k| = 1 and beyond.
+		static inline Real Comp_ellint_1(Real k) {
+			if (std::isnan(k)) return k;
+			if (std::abs(k) > 1) throw DomainError("Comp_ellint_1: |k| must not exceed 1");
+			if (std::abs(k) == 1) return Constants::PosInf;
+			Real a = 1, b = std::sqrt((1 - k) * (1 + k));
+			for (int iteration = 0; iteration < Precision::EllipticAGMMaxIterations; ++iteration) {
+				const Real c = (a - b) / 2;
+				const Real mean = (a + b) / 2;
+				b = std::sqrt(a * b);
+				a = mean;
+				if (std::abs(c) <= Precision::AGMConvergenceTolerance * a)
+					return Constants::PI / (2 * a);
+			}
+			throw ConvergenceError("Comp_ellint_1: AGM iteration budget exhausted");
+		}
 
 		// Shared AGM implementation: native libstdc++ E loses accuracy near |k|=1.
 		static inline Real Comp_ellint_2(Real k) {

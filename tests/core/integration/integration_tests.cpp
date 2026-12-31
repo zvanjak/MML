@@ -1133,17 +1133,23 @@ namespace MML::Tests::Core::IntegrationTests
 	  REQUIRE_THAT(result, WithinAbs(Constants::PI / static_cast<MML::Real>(2.0), TOL(1e-8, 1e-4)));
   }
 
-  TEST_CASE("GaussJacobi::overflow_protection", "[gaussian][jacobi]")
+  TEST_CASE("GaussJacobi::large_parameters", "[gaussian][jacobi]")
   {
 		TEST_PRECISION_INFO();
-		// Test that extreme parameters that would cause overflow are caught
-		// For very large α, β values, the weight calculation can overflow
-		// The overflow check triggers when log_weight > 700 (exp(700) ≈ 1e304)
+		// The weights are tiny, but representable in double precision. Their sum is the integral of the
+		// weight function, 2^(alpha+beta+1) B(alpha+1, beta+1); its logarithm avoids the overflow of the factors.
 		std::vector<Real> x(200), w(200);
-		
-		// Either throws NumericalMethodError (overflow) or IntegrationTooManySteps (convergence)
-		// Both are acceptable - the point is it doesn't silently produce wrong results
-		REQUIRE_THROWS(GaussJacobi(x, w, static_cast<MML::Real>(100.0), static_cast<MML::Real>(100.0)));
+		const Real alpha = 20;
+		GaussJacobi(x, w, alpha, alpha);
+		Real sum = 0, second = 0;
+		for (int i = 0; i < 200; ++i) {
+			sum += w[i];
+			second += w[i] * x[i] * x[i];
+		}
+		const double expected = std::exp((2 * 20.0 + 1) * std::log(2.0) + 2 * std::lgamma(21.0) - std::lgamma(42.0));
+		REQUIRE(std::abs(double(sum) / expected - 1) < TOL(1e-11, 1e-4));
+		// <x^2> = 1 / (2 alpha + 3) for alpha = beta
+		REQUIRE(std::abs(second / sum * (2 * alpha + 3) - 1) < TOL(1e-11, 1e-4));
   }
 
 	TEST_CASE("Integration::Difficult_peaked_function", "[difficult]")

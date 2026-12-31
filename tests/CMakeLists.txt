@@ -29,18 +29,13 @@ set(MML_ISOLATED_HEADERS
     mml/algorithms/Eigen/HessenbergReduction.h
     mml/algorithms/Eigen/EigenSolver.h
     mml/algorithms/Eigen/detail/SchurEigenvectors.h
-    mml/core/DifferentialGeometry/Metric.h
     mml/algorithms/ImplicitNewtonMatrix.h
     mml/algorithms/ODESolvers/ODEStepperInfrastructure.h
     mml/MMLExceptions.h
     mml/algorithms/Fourier/Fourier.h
-    mml/algorithms/Optimization/LP/LinearProgram.h
-    mml/algorithms/Optimization/LP/SimplexTableau.h
-    mml/algorithms/Optimization/LP/SimplexSolver.h
     mml/algorithms/Optimization/Constraints/BoundConstraints.h
     mml/algorithms/Optimization/Constraints/BoxConstrainedNelderMead.h
     mml/algorithms/Optimization/Constraints/AugmentedLagrangian.h
-    mml/algorithms/Optimization/LinearProgramming.h
     mml/algorithms/Statistics.h
     mml/algorithms/Statistics/Histogram.h
     mml/algorithms/Statistics/Distributions.h
@@ -77,9 +72,6 @@ set(MML_ISOLATED_HEADERS
     mml/base/Geometry/GeometryBase/Geometry3DShapes.h
     mml/interfaces/IFunction.h
     mml/base/StandardFunctions.h
-    mml/core/DifferentialGeometry/Chart.h
-    mml/core/DifferentialGeometry/FieldOperations.h
-    mml/core/DifferentialGeometry/FormIntegration.h
     mml/algorithms/Analyzers/FunctionsAnalyzer.h
     mml/algorithms/Analyzers/MatrixAnalyzer.h
     mml/tools/analyzers/FunctionAnalysisReports.h
@@ -117,7 +109,6 @@ add_library(MML_HeaderChecks OBJECT ${MML_ISOLATED_SOURCES}
 target_sources(MML_HeaderChecks PRIVATE base/namespace_collision_checks.cpp base/scalar_configuration_checks.cpp)
 target_sources(MML_HeaderChecks PRIVATE base/namespace_macro_collision_checks.cpp)
 target_sources(MML_HeaderChecks PRIVATE base/reserved_member_checks.cpp)
-target_sources(MML_HeaderChecks PRIVATE base/algebra/algebra_boundary_checks.cpp)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     set_source_files_properties(base/reserved_member_checks.cpp PROPERTIES
         COMPILE_OPTIONS "-Werror=reserved-identifier")
@@ -146,14 +137,12 @@ file(GLOB BASE_TESTS
     "base/algebra/algebra_traits_tests.cpp"
     "base/algebra/finite_groups_tests.cpp"
     "base/algebra/group_action_tests.cpp"
-    "base/algebra/lie_groups_tests.cpp"
-    "base/algebra/lie_group_contract_tests.cpp"
     "base/algebra/modular_arithmetic_tests.cpp"
     "base/algebra/polynomial_finite_field_tests.cpp"
     "base/algebra/representation_tests.cpp"
-    "base/algebra/rigid_motion_groups_tests.cpp"
     "base/algebra/permutation_tests.cpp"
     "base/base_math_formula_fixes_tests.cpp"
+    "base/deep_review_base_regressions_tests.cpp"
     "base/header_hygiene_tests.cpp"
     "base/bugfix_epic_z5pg_tests.cpp"
     "base/bugfix_epic_i5u3_tests.cpp"
@@ -180,17 +169,14 @@ file(GLOB BASE_TESTS
     "base/function_tests.cpp"
     "base/intervals_tests.cpp"
     "base/interval_set_contract_tests.cpp"
-    "base/combinatorics_tests.cpp"
     "base/exact_integer_regression_tests.cpp"
     "base/mml_concepts_tests.cpp"
-    "base/number_theory_tests.cpp"
     "base/ode_system_tests.cpp"
     "base/trajectory_storage_tests.cpp"
     "base/storage_boundary_regressions_tests.cpp"
     "base/polynom_tests.cpp"
     "base/quaternion_tests.cpp"
     "base/random_tests.cpp"
-    "base/rational_tests.cpp"
     "base/quasi_random_tests.cpp"
     "base/special_functions_tests.cpp"
     "base/special_function_tail_contract_tests.cpp"
@@ -199,9 +185,6 @@ file(GLOB BASE_TESTS
     "base/complex_reciprocal_contract_tests.cpp"
     "base/standard_fallback_contract_tests.cpp"
     # Differential forms
-    "base/differential_forms/differential_form_tests.cpp"
-    "base/differential_forms/hodge_tests.cpp"
-    "base/differential_forms/hodge_scaling_tests.cpp"
     # Geometry tests
     "base/geometry/bounding_volumes_tests.cpp"
     "base/geometry/geometry_tests.cpp"
@@ -216,7 +199,6 @@ file(GLOB BASE_TESTS
     "base/geometry/polygon_contract_tests.cpp"
     "base/geometry/boundary_body_contract_tests.cpp"
     "base/geometry/geometry_spherical_tests.cpp"
-    "base/geometry/metric_musical_tests.cpp"
     "base/geometry/polygon_tests.cpp"
     # Geometry 3D bodies
     "base/geometry_3d_bodies/cube3d_tests.cpp"
@@ -239,7 +221,6 @@ file(GLOB BASE_TESTS
     # Sparse matrix tests (moved from MML Packages Private)
     "base/sparse_matrix/sparse_matrix_tests.cpp"
     # Tensor tests
-    "base/tensor/rank1_tensor_tests.cpp"
     "base/tensor/tensors_tests.cpp"
     "base/tensor/tensor_contract_regressions_tests.cpp"
     # Vector tests
@@ -256,7 +237,6 @@ file(GLOB BASE_TESTS
 ###############################################################################
 file(GLOB CORE_TESTS
     # Algebra operations
-    "core/algebra/algebra_geometry_integration_tests.cpp"
     "core/algebra/algebra_law_checks_tests.cpp"
     "core/algebra/finite_group_algorithms_tests.cpp"
     "core/algebra/group_action_algorithms_tests.cpp"
@@ -264,7 +244,6 @@ file(GLOB CORE_TESTS
     "core/algebra/polynomial_algorithms_tests.cpp"
     "core/algebra/representation_algorithms_tests.cpp"
     # Coordinate systems and transformations
-    "core/coordinate_map_variance_tests.cpp"
     "core/coord_transf/coord_transf_tests.cpp"
     "core/coord_transf/coordinate_transform_contract_tests.cpp"
     "interfaces/icoord_transf_tests.cpp"
@@ -279,18 +258,15 @@ file(GLOB CORE_TESTS
     "core/coord_transf/coord_transf_vector_tests.cpp"
     # Curves and surfaces
     "core/curves_tests.cpp"
+    "core/deep_review_core_regressions_tests.cpp"
     "core/curve_surface_contract_tests.cpp"
     "core/surface_step_contract_tests.cpp"
     "core/surfaces_tests.cpp"
     "core/showcase_geometry_tests.cpp"
-    "core/differential_geometry/atlas_tests.cpp"
-    "core/differential_geometry/chart_tests.cpp"
-    "core/differential_geometry/form_integration_tests.cpp"
-    "core/differential_geometry/frames_tests.cpp"
-    "core/differential_geometry/induced_metric_tests.cpp"
     # Derivation
     "core/derivation/ad_consistency_tests.cpp"
     "core/derivation/ad_jacobians_tests.cpp"
+    "core/derivation/ad_singular_slope_tests.cpp"
     "core/derivation/ad_adapters_tests.cpp"
     "core/derivation/derivation_naming_tests.cpp"
     "core/derivation/derivation_characterization_tests.cpp"
@@ -314,12 +290,14 @@ file(GLOB CORE_TESTS
     # Fields
     "core/fields/field_operations_tests.cpp"
     "core/fields/fields_tests.cpp"
+    "core/fields/vector_calculus_accuracy_tests.cpp"
     # Function helpers
     "core/function_helpers_tests.cpp"
     # Function spaces
     # Integration
     "core/integration/integration_tests.cpp"
     "core/integration/integration_contract_regressions_tests.cpp"
+    "core/integration/adaptive_refinement_regression_tests.cpp"
     "core/integration/geometric_integration_contract_tests.cpp"
     "core/integration/integration_2d_tests.cpp"
     "core/integration/integration_3d_tests.cpp"
@@ -338,6 +316,7 @@ file(GLOB CORE_TESTS
     "base/vector/vector_unsigned_size_tests.cpp"
     "core/lin_alg_solvers/solver_scale_regressions_tests.cpp"
      "core/sparse_solvers/sparse_solvers_tests.cpp"
+     "core/sparse_solvers/sparse_unit_independence_tests.cpp"
      "core/sparse_solvers/krylov_solvers_tests.cpp"
      "core/sparse_solvers/solver_boundary_contract_tests.cpp"
      "core/result_honesty_tests.cpp"
@@ -346,12 +325,9 @@ file(GLOB CORE_TESTS
     "core/metric_field_contract_tests.cpp"
     "core/singularity_policy_tests.cpp"
     "core/mathematical_identity_tests.cpp"
-    "core/typed_field_operations_tests.cpp"
-    "core/typed_metric_adapters_tests.cpp"
     "core/hermitian_cholesky_tests.cpp"
     "core/svd_tests.cpp"
     "core/complex_svd_tests.cpp"
-    "core/vector_spaces/vector_spaces_tests.cpp"
     # Numeric validation
     "core/numeric_validation_tests.cpp"
     # Algorithm contract infrastructure
@@ -375,6 +351,8 @@ file(GLOB CORE_TESTS
 file(GLOB ALGORITHMS_TESTS
     # Curve fitting and analysis
     "algorithms/curve_fitting_tests.cpp"
+    "algorithms/deep_review_algorithms_regressions_tests.cpp"
+    "algorithms/dae_bvp_regressions_tests.cpp"
     "algorithms/least_squares_contract_tests.cpp"
     "algorithms/generalized_least_squares_tests.cpp"
     "algorithms/domain_exception_tests.cpp"
@@ -423,16 +401,15 @@ file(GLOB ALGORITHMS_TESTS
     "algorithms/dae_solvers/linearly_implicit_contract_tests.cpp"
     "algorithms/dae_solvers/bdf4_contract_tests.cpp"
     "algorithms/dae_solvers/rodas4_tests.cpp"
+    "algorithms/ode_solvers/event_location_regression_tests.cpp"
     "algorithms/dae_solvers/dae_event_detection_tests.cpp"
     # Matrix algorithms
     "algorithms/matrix_alg_tests.cpp"
     "algorithms/faddeev_leverrier_contract_tests.cpp"
     "algorithms/matrix_inversion_consolidation_tests.cpp"
-    # Graph algorithms
-    "algorithms/graph_tests.cpp"
-    "algorithms/graph_contract_tests.cpp"
     # Computational geometry
     "algorithms/comp_geometry/circles_tests.cpp"
+    "algorithms/comp_geometry/comp_geometry_scale_and_topology_tests.cpp"
     "algorithms/comp_geometry/convex_hull_tests.cpp"
     "algorithms/comp_geometry/convex_hull_3d_tests.cpp"
     "algorithms/comp_geometry/intersections_tests.cpp"
@@ -455,18 +432,16 @@ file(GLOB ALGORITHMS_TESTS
     "algorithms/optimization/optimization_projected_gradient_tests.cpp"
     # Optimization algorithms (global stochastic)
     # Optimization algorithms (linear programming)
-    "algorithms/optimization/optimization_linear_programming_tests.cpp"
-    "algorithms/optimization/lp_duality_contract_tests.cpp"
-    "algorithms/optimization/lp_model_contract_tests.cpp"
-    "algorithms/optimization/lp_sensitivity_contract_tests.cpp"
     "algorithms/optimization/augmented_lagrangian_tests.cpp"
     "algorithms/optimization/alm_contract_tests.cpp"
+    "algorithms/optimization/false_convergence_regression_tests.cpp"
     # Statistics tests
     "algorithms/statistics/statistics_tests.cpp"
     "algorithms/statistics/statistics_scaling_contract_tests.cpp"
     "algorithms/statistics/probability_tail_contract_tests.cpp"
     "algorithms/statistics/quantile_contract_tests.cpp"
     "algorithms/statistics/discrete_boundary_contract_tests.cpp"
+    "algorithms/statistics/distribution_accuracy_regression_tests.cpp"
     "algorithms/statistics/distribution_parameter_contract_tests.cpp"
     "algorithms/statistics/discrete_sampling_contract_tests.cpp"
     "algorithms/statistics/distributions_tests.cpp"
@@ -478,6 +453,7 @@ file(GLOB ALGORITHMS_TESTS
     "algorithms/fourier/dct_reference_contract_tests.cpp"
     "algorithms/fourier/fourier_detailed_contract_tests.cpp"
     "algorithms/fourier/fourier_helper_contract_tests.cpp"
+    "algorithms/fourier/fourier_accuracy_regression_tests.cpp"
     "algorithms/fourier/spectrum_layering_tests.cpp"
 )
 
@@ -497,6 +473,7 @@ file(GLOB SYSTEMS_TESTS
     "systems/bifurcation_clock_contract_tests.cpp"
     "systems/report_qualification_contract_tests.cpp"
     "systems/model_domain_contract_tests.cpp"
+    "systems/dynamical_regressions_tests.cpp"
 )
 
 ###############################################################################
@@ -504,6 +481,7 @@ file(GLOB SYSTEMS_TESTS
 ###############################################################################
 file(GLOB TOOLS_TESTS
     "tools/console_printer_tests.cpp"
+    "tools/deep_review_tools_regressions_tests.cpp"
     "tools/column_format_contract_tests.cpp"
     "tools/table_export_contract_tests.cpp"
     "tools/vector_table_contract_tests.cpp"
@@ -575,6 +553,10 @@ function(configure_mml_launcher_fixture target)
 endfunction()
 configure_mml_launcher_fixture(MML_Tests)
 configure_mml_timer_fixture(MML_Tests MML_ScopedTimerProcessFixture)
+
+add_executable(MML_StiffBenchmarks EXCLUDE_FROM_ALL
+    "${CMAKE_SOURCE_DIR}/testing/stiff_solver_benchmark.cpp")
+target_link_libraries(MML_StiffBenchmarks PRIVATE minimalmathlib::minimalmathlib)
 
 # Link libatomic on Linux for 128-bit atomics (needed by long double builds)
 if(UNIX AND NOT APPLE)
@@ -739,11 +721,11 @@ if(BUILD_SINGLE_HEADER_TESTS)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/comp_geometry/kdtree_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/comp_geometry/triangulation_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/comp_geometry/circle_voronoi_contract_tests.cpp)
+    target_sources(MML_SingleHeader_Tests PRIVATE algorithms/comp_geometry/comp_geometry_scale_and_topology_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/comp_geometry/robust_predicate_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/analyzers/field_analyzers_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE tools/visualizer_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE tools/visualizer_posix_contract_tests.cpp)
-    target_sources(MML_SingleHeader_Tests PRIVATE algorithms/graph_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE tools/vector_table_contract_tests.cpp)
     configure_mml_launcher_fixture(MML_SingleHeader_Tests)
     target_sources(MML_SingleHeader_Tests PRIVATE single_header/test_showcase_fixtures.cpp)
@@ -760,7 +742,6 @@ if(BUILD_SINGLE_HEADER_TESTS)
     target_sources(MML_SingleHeader_Tests PRIVATE core/integration/integration_contract_regressions_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/integration/monte_carlo_integration_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/integration/geometric_integration_contract_tests.cpp)
-    target_sources(MML_SingleHeader_Tests PRIVATE core/differential_geometry/form_integration_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/tensor/tensor_contract_regressions_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/geometry/shape_formula_mesh_regressions_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/geometry/geometry_spherical_tests.cpp)
@@ -771,7 +752,6 @@ if(BUILD_SINGLE_HEADER_TESTS)
     target_sources(MML_SingleHeader_Tests PRIVATE base/geometry/distance_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/geometry/polygon_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/geometry/boundary_body_contract_tests.cpp)
-    target_sources(MML_SingleHeader_Tests PRIVATE base/differential_forms/hodge_scaling_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE systems/linear_dispatch_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE systems/linear_rhs_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE systems/linear_verification_regressions_tests.cpp)
@@ -836,6 +816,7 @@ if(BUILD_SINGLE_HEADER_TESTS)
     target_sources(MML_SingleHeader_Tests PRIVATE systems/bifurcation_clock_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE systems/report_qualification_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE systems/model_domain_contract_tests.cpp)
+    target_sources(MML_SingleHeader_Tests PRIVATE systems/dynamical_regressions_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/special_function_tail_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/integer_boundary_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE interfaces/default_implementation_tests.cpp)
@@ -847,15 +828,11 @@ if(BUILD_SINGLE_HEADER_TESTS)
     target_sources(MML_SingleHeader_Tests PRIVATE base/uncomputed_result_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/interpolated_functions/construction_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE base/interpolated_functions/numerical_contract_tests.cpp)
-    target_sources(MML_SingleHeader_Tests PRIVATE base/algebra/lie_group_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/fourier/dct_reference_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/fourier/fourier_detailed_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/fourier/fourier_helper_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/complex_analysis_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/sparse_solvers/solver_boundary_contract_tests.cpp)
-    target_sources(MML_SingleHeader_Tests PRIVATE algorithms/optimization/lp_duality_contract_tests.cpp)
-    target_sources(MML_SingleHeader_Tests PRIVATE algorithms/optimization/lp_model_contract_tests.cpp)
-    target_sources(MML_SingleHeader_Tests PRIVATE algorithms/optimization/lp_sensitivity_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/optimization/alm_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE algorithms/analyzers/matrix_analyzer_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE single_header/generalized_least_squares_single_header.cpp)
@@ -871,7 +848,6 @@ if(BUILD_SINGLE_HEADER_TESTS)
     add_mml_single_header_test(MML_SingleHeader_Float_Tests MML_float.h)
     target_sources(MML_SingleHeader_Float_Tests PRIVATE core/complex_svd_tests.cpp)
     target_sources(MML_SingleHeader_Float_Tests PRIVATE base/geometry/geometry_spherical_tests.cpp)
-    target_sources(MML_SingleHeader_Float_Tests PRIVATE base/differential_forms/hodge_scaling_tests.cpp)
     target_sources(MML_SingleHeader_Float_Tests PRIVATE base/matrix_naming_tests.cpp)
     target_sources(MML_SingleHeader_Float_Tests PRIVATE core/tolerance_core_tests.cpp)
     target_sources(MML_SingleHeader_Float_Tests PRIVATE algorithms/statistics/discrete_distributions_tests.cpp)
@@ -901,7 +877,6 @@ if(BUILD_SINGLE_HEADER_TESTS)
     add_mml_single_header_test(MML_SingleHeader_LongDouble_Tests MML_long_double.h)
     target_sources(MML_SingleHeader_LongDouble_Tests PRIVATE core/complex_svd_tests.cpp)
     target_sources(MML_SingleHeader_LongDouble_Tests PRIVATE base/geometry/geometry_spherical_tests.cpp)
-    target_sources(MML_SingleHeader_LongDouble_Tests PRIVATE base/differential_forms/hodge_scaling_tests.cpp)
     target_compile_definitions(MML_SingleHeader_LongDouble_Tests PRIVATE MML_SINGLE_HEADER_EXPECT_LONG_DOUBLE)
 endif()
 

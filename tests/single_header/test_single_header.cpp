@@ -113,21 +113,7 @@ static_assert(!SingleHeaderContainerInverse<MatrixNM<Real, 2, 2>>);
 static_assert(!SingleHeaderContainerInverse<MatrixSym<Real>>);
 static_assert(!SingleHeaderContainerInverse<TridiagonalMatrix<Real>>);
 
-TEST_CASE("Single header keeps inversion algorithm-only and prints matrix options consistently",
-          "[single-header][MatrixInversion][PrintFormatting]")
-{
-	Matrix<Real> matrix(2, 2, {4, 7, 2, 6});
-	const auto inverse = MatrixAlg::Inverse(matrix);
-	REQUIRE((matrix * inverse).IsIdentity(Precision::LooseTolerance));
-	MatrixNM<Real, 2, 2> fixed{2, 0, 0, 4};
-	const auto metric = Metric<2, Cartesian2>(fixed);
-	REQUIRE(IsNearlyEqual(metric.contravariantComponents()(1, 1), Real(1) / 4));
-	MatrixPrintFormat format = MatrixPrintFormat::Compact();
-	format.width = 0;
-	std::ostringstream output;
-	matrix.Print(output, format);
-	REQUIRE(output.str() == "[4.00, 7.00; 2.00, 6.00]\n");
-}
+
 
 TEST_CASE("Single header includes each centralized exception exactly once", "[single-header][exceptions]")
 {
@@ -408,30 +394,9 @@ namespace MML::Tests::SingleHeader
 
 
 
-    TEST_CASE("SingleHeader_Algebra_LieGroups", "[single_header][Algebra]")
-    {
-        const Algebra::SO2 planar(Constants::PI / static_cast<MML::Real>(2.0));
-        const auto spatial = Algebra::SO3::Exp({static_cast<MML::Real>(0.2), static_cast<MML::Real>(-0.1), static_cast<MML::Real>(0.3)});
-        MatrixNM<Real, 3, 3> drifted = spatial.matrix();
-        drifted(0, 0) += static_cast<MML::Real>(1e-5);
 
-        REQUIRE(planar.apply({1, 0}).IsEqualTo({0, 1}, single_header_tolerance()));
-        REQUIRE(spatial.log().IsEqualTo({static_cast<MML::Real>(0.2), static_cast<MML::Real>(-0.1), static_cast<MML::Real>(0.3)}, single_header_tolerance()));
-        REQUIRE(Algebra::SO3::IsRotationMatrix(spatial.matrix()));
-        REQUIRE(Algebra::SO3::IsRotationMatrix(Algebra::SO3::Project(drifted).matrix()));
-    }
 
-    TEST_CASE("SingleHeader_Algebra_RigidMotions", "[single_header][Algebra]")
-    {
-        const Algebra::SE3 transform(
-            Algebra::SO3::FromAxisAngle({0, 0, 1}, Constants::PI / static_cast<MML::Real>(2.0)), {2, 3, 4});
-        const auto restored = Algebra::SE3::FromHomogeneousMatrix(transform.homogeneous_matrix());
 
-        REQUIRE(transform.apply_point({1, 0, 0}).IsEqualTo({2, 4, 4}, single_header_tolerance()));
-        REQUIRE(transform.apply_vector({1, 0, 0}).IsEqualTo({0, 1, 0}, single_header_tolerance()));
-        REQUIRE(restored.homogeneous_matrix().IsEqualTo(transform.homogeneous_matrix(), single_header_tolerance()));
-        REQUIRE(transform.inverse().apply_point(transform.apply_point({1, 2, 3})).IsEqualTo({1, 2, 3}, single_header_tolerance()));
-    }
 
     TEST_CASE("SingleHeader_Vector_Basic", "[single_header]")
     {
@@ -757,7 +722,6 @@ namespace MML::Tests::SingleHeader
 
     TEST_CASE("SingleHeader_UnifiedResults", "[single_header][result-policy]")
     {
-        STATIC_REQUIRE(std::is_base_of_v<IterativeResultBase, Optimization::LinearProgrammingResult>);
         STATIC_REQUIRE(std::is_base_of_v<IterativeResultBase, SparseSolvers::KrylovResult<Real>>);
         STATIC_REQUIRE_FALSE(std::is_convertible_v<IOResult, bool>);
         std::stringstream stream;
@@ -821,30 +785,7 @@ namespace MML::Tests::SingleHeader
         STATIC_REQUIRE_FALSE(std::is_convertible_v<std::string, DataError>);
     }
 
-		TEST_CASE("SingleHeader_ADGeometryAndFields", "[single_header][autodiff][wewi.8.4]") {
-			auto curve = AD::MakeADCurve([](auto t) {
-				using std::sin;
-				using std::cos;
-				using S = decltype(t);
-				return std::array<S, 3>{2 * cos(t), 2 * sin(t), t};
-			});
-			REQUIRE_THAT(curve.getCurvature(Real(0.7)), Catch::Matchers::WithinAbs(Real(0.4), single_header_tolerance()));
-			REQUIRE_THAT(curve.getTorsion(Real(0.7)), Catch::Matchers::WithinAbs(Real(0.2), single_header_tolerance()));
-			auto surface = AD::MakeADSurface([](auto u, auto v) {
-				using std::sin;
-				using std::cos;
-				using S = decltype(u);
-				return std::array<S, 3>{sin(u) * cos(v), sin(u) * sin(v), cos(u)};
-			});
-			REQUIRE_THAT(surface.GaussianCurvature(Real(0.8), Real(0.4)), Catch::Matchers::WithinAbs(Real(1), single_header_tolerance()));
-			REQUIRE_THAT(DifferentialGeometry::GaussianCurvatureIntrinsic(surface, Real(0.8), Real(0.4)),
-									 Catch::Matchers::WithinAbs(Real(1), single_header_tolerance()));
-			auto potential = AD::MakeADScalarField<2>([](const auto& p) { return p[0] * p[0] + p[1] * p[1]; });
-			REQUIRE(ScalarFieldOperations::GradientCart(potential, VectorN<Real, 2>{1, 2})[1] == 4);
-			REQUIRE(ScalarFieldOperations::LaplacianCart(potential, VectorN<Real, 2>{1, 2}) == 4);
-			REQUIRE(potential.Hessian({1, 2})(0, 0) == 2);
-			REQUIRE(std::isnan(ScalarFieldOperations::GradientCartDetailed(potential, VectorN<Real, 2>{1, 2}).error[0]));
-		}
+
 
 		TEST_CASE("SingleHeader_Statistics_DiscreteDistributions", "[single_header][statistics]")
     {

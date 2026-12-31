@@ -102,6 +102,37 @@ namespace MML
 				throw ConvergenceError("Distribution quantile exhausted its iteration budget", maxIterations, residual);
 			}
 
+			/// I_x(a,b), or 1 - I_x(a,b) without cancellation. Pass the smaller of x and 1-x (with the shapes
+			/// swapped if needed), because x keeps its relative accuracy only near zero.
+			inline Real BetaTail(Real x, Real a, Real b, bool upper) {
+				SpecialFunctions::SpecialFunctionsDetail::ValidateBetaArguments(x, a, b);
+				if (x == 0 || x == 1)
+					return (x == 0) == upper ? Real(1) : Real(0);
+				return static_cast<Real>(std::exp(SpecialFunctions::SpecialFunctionsDetail::BetaLogTail(x,
+					std::log(SpecialFunctions::SpecialFunctionsDetail::ShapeReal(x)), a, b, upper)));
+			}
+
+			/// Gamma density for unit scale, from the mode-scaled kernel. lgamma(k) - k*log(k) would lose
+			/// about log10(k) digits for large shapes.
+			inline Real UnitGammaPdf(Real shape, Real z) {
+				if (z == 0)
+					return shape < 1 ? std::numeric_limits<Real>::infinity() : shape == 1 ? Real(1) : Real(0);
+				if (std::isinf(z)) return 0;
+				using S = SpecialFunctions::SpecialFunctionsDetail::ShapeReal;
+				return static_cast<Real>(std::exp(
+					SpecialFunctions::SpecialFunctionsDetail::GammaLogScale(S(shape), S(z)) - std::log(S(z))));
+			}
+
+			/// Logarithm of x^a * y^b / B(a,b) for y = 1 - x, both positive.
+			inline SpecialFunctions::SpecialFunctionsDetail::ShapeReal BetaLogKernel(
+				SpecialFunctions::SpecialFunctionsDetail::ShapeReal x, SpecialFunctions::SpecialFunctionsDetail::ShapeReal y,
+				Real a, Real b) {
+				using S = SpecialFunctions::SpecialFunctionsDetail::ShapeReal;
+				const S logX = x <= y ? std::log(x) : std::log1p(-y);
+				const S logY = y <= x ? std::log(y) : std::log1p(-x);
+				return SpecialFunctions::SpecialFunctionsDetail::BetaLogFrontOverA(x, y, logX, logY, S(a), S(b)) + std::log(S(a));
+			}
+
 			inline Real StudentCentralProbability(Real x, Real nu) {
 				Real ratio = x / std::sqrt(nu);
 				Real square = ratio * ratio;
@@ -113,6 +144,12 @@ namespace MML
 					return 2 * std::atan(1 / x) / Constants::PI;
 				if (x <= 1)
 					return 1 - StudentCentralProbability(x, nu);
+				if (x < std::sqrt(nu)) {
+					// The complement nu/(nu+x^2) is close to one here and would lose the digits of x^2/nu.
+					Real small = x / std::sqrt(nu);
+					small *= small;
+					return BetaTail(small / (1 + small), Real(0.5), nu / 2, true);
+				}
 				Real ratio = std::sqrt(nu) / x;
 				Real square = ratio * ratio;
 				return SpecialFunctions::RegularizedBetaI(square / (1 + square), nu / 2, Real(0.5));
@@ -177,6 +214,19 @@ namespace MML
 				if (u < 1.0 - static_cast<MML::Real>(0.0331) * x * x * x * x) return d * v * scale;
 				if (std::log(u) < 0.5 * x * x + d * (1.0 - v + std::log(v))) return d * v * scale;
 			}
+		}
+
+		/// @brief Logarithm of a gamma sample with unit scale.
+		/// @details For small shapes most samples are smaller than the smallest positive Real; their logarithm is not.
+		template<class URBG>
+		inline Real SampleLogGamma(URBG& gen, Real shape)
+		{
+			StatisticsDetail::RequireGammaParameters(shape, 1);
+			if (shape >= 1)
+				return std::log(SampleGamma(gen, shape, 1));
+			Real u;
+			do { u = SampleUniform01(gen); } while (u == static_cast<MML::Real>(0.0));
+			return std::log(SampleGamma(gen, shape + MML::Real(1.0), 1)) + std::log(u) / shape;
 		}
 
 		/// @brief Normal (Gaussian) distribution
@@ -366,12 +416,13 @@ namespace MML
 				ValidateParameters();
 				Real nu = static_cast<Real>(df);
 				
-				// Log-space computation for numerical stability
-				Real logNumerator = std::lgamma((nu + MML::Real(1.0)) / MML::Real(2.0));
-				Real logDenominator = MML::Real(0.5) * std::log(nu * Constants::PI) + std::lgamma(nu / MML::Real(2.0));
-				Real logBase = -(nu + MML::Real(1.0)) / MML::Real(2.0) * std::log(MML::Real(1.0) + x * x / nu);
-				
-				return std::exp(logNumerator - logDenominator + logBase);
+				// Density = (1 + x^2/nu)^(-(nu+1)/2) / (sqrt(nu) * B(1/2, nu/2)); the beta function avoids the
+				// difference of two large log-gamma values.
+				using S = SpecialFunctions::SpecialFunctionsDetail::ShapeReal;
+				const S ratio = std::abs(S(x)) / std::sqrt(S(nu));
+				const S logBase = ratio <= 1 ? std::log1p(ratio * ratio) : 2 * std::log(ratio) + std::log1p(1 / ratio / ratio);
+				return static_cast<Real>(std::exp(-(S(nu) + 1) / 2 * logBase - std::log(S(nu)) / 2
+					- SpecialFunctions::SpecialFunctionsDetail::PositiveLogBeta(S(0.5), S(nu) / 2)));
 			}
 
 			/// @brief Cumulative distribution function (CDF)
@@ -509,10 +560,9 @@ namespace MML
 			Real pdf(Real x) const
 			{
 				if (x < 0.0) return 0.0;
-				if (x == MML::Real(0.0)) return (_df == 2) ? MML::Real(0.5) : MML::Real(0.0);
 
-				Real k2 = _df / MML::Real(2.0);
-				return std::exp((k2 - MML::Real(1.0)) * std::log(x) - x / MML::Real(2.0) - k2 * std::log(MML::Real(2.0)) - std::lgamma(k2));
+				// Infinite at zero for one degree of freedom
+				return StatisticsDetail::UnitGammaPdf(_df / MML::Real(2.0), x / MML::Real(2.0)) / MML::Real(2.0);
 			}
 
 			/// @brief Cumulative Distribution Function (CDF)
@@ -608,18 +658,19 @@ namespace MML
       Real pdf(Real x) const
       {
         if (x < 0.0) return 0.0;
-        if (x == MML::Real(0.0)) return (_df1 == 2) ? MML::Real(1.0) : MML::Real(0.0);
+        if (x == MML::Real(0.0))
+          return _df1 == 1 ? std::numeric_limits<Real>::infinity() : _df1 == 2 ? MML::Real(1.0) : MML::Real(0.0);
+        if (std::isinf(x)) return 0.0;
 
         Real d1 = _df1 / MML::Real(2.0);
         Real d2 = _df2 / MML::Real(2.0);
 
-        // log PDF to avoid overflow
-        Real logPdf = d1 * std::log(Real(_df1)) + d2 * std::log(Real(_df2)) +
-                      (d1 - MML::Real(1.0)) * std::log(x) -
-                      (d1 + d2) * std::log(_df2 + _df1 * x) +
-                      std::lgamma(d1 + d2) - std::lgamma(d1) - std::lgamma(d2);
-
-        return std::exp(logPdf);
+        // With w = df1*x/(df1*x + df2), the density is w^d1 * (1-w)^d2 / (B(d1,d2) * x)
+        using S = SpecialFunctions::SpecialFunctionsDetail::ShapeReal;
+        const S odds = S(_df1) / S(_df2) * S(x);
+        if (odds == 0 || std::isinf(odds)) return 0.0;
+        const S w = odds <= 1 ? odds / (1 + odds) : 1 / (1 + 1 / odds);
+        return static_cast<Real>(std::exp(StatisticsDetail::BetaLogKernel(w, 1 / (1 + odds), d1, d2) - std::log(S(x))));
       }
 
       /// @brief Cumulative Distribution Function
@@ -630,8 +681,10 @@ namespace MML
         if (x <= 0.0) return 0.0;
 
         Real ratio = Real(_df2) / Real(_df1);
-        if (x > ratio)
-          return 1 - rightTailPValue(x);
+        if (x > ratio) {
+          Real y = ratio / x;
+          return StatisticsDetail::BetaTail(y / (1 + y), _df2 / MML::Real(2.0), _df1 / MML::Real(2.0), true);
+        }
         Real y = x / ratio;
         return SpecialFunctions::RegularizedBetaI(y / (1 + y), _df1 / MML::Real(2.0), _df2 / MML::Real(2.0));
       }
@@ -643,8 +696,10 @@ namespace MML
       {
         if (f <= 0) return 1;
         Real ratio = Real(_df2) / Real(_df1);
-        if (f < ratio)
-          return 1 - cdf(f);
+        if (f < ratio) {
+          Real y = f / ratio;
+          return StatisticsDetail::BetaTail(y / (1 + y), _df1 / MML::Real(2.0), _df2 / MML::Real(2.0), true);
+        }
         Real y = ratio / f;
         return SpecialFunctions::RegularizedBetaI(y / (1 + y), _df2 / MML::Real(2.0), _df1 / MML::Real(2.0));
       }
@@ -702,7 +757,9 @@ namespace MML
 			Real cdf(Real x) const
 			{
 				ValidateParameters();
-				return MML::Real(0.5) + std::atan2(x - mu, sigma) / Constants::PI;
+				// atan2 of the swapped arguments is the tail itself, so small probabilities keep their digits
+				Real tail = std::atan2(sigma, std::abs(x - mu)) / Constants::PI;
+				return x < mu ? tail : MML::Real(1.0) - tail;
 			}
 
 			/// @brief Inverse cumulative distribution function (quantile function)
@@ -714,6 +771,10 @@ namespace MML
 				ValidateParameters();
 				if (!(p > 0.0 && p < 1.0))
 					throw StatisticsError("Probability must be in (0, 1) in CauchyDistribution::inverseCdf");
+				if (p < static_cast<MML::Real>(0.25))
+					return mu - sigma / std::tan(Constants::PI * p);
+				if (p > static_cast<MML::Real>(0.75))
+					return mu + sigma / std::tan(Constants::PI * (MML::Real(1.0) - p));
 				return mu + sigma * std::tan(Constants::PI * (p - MML::Real(0.5)));
 			}
 
@@ -761,7 +822,7 @@ namespace MML
 				ValidateParameters();
 				if (x < 0.0)
 					throw StatisticsError("x must be non-negative in ExponentialDistribution::cdf");
-				return MML::Real(1.0) - std::exp(-lambda * x);
+				return -std::expm1(-lambda * x);
 			}
 
 			/// @brief Inverse CDF (quantile function)
@@ -772,7 +833,7 @@ namespace MML
 				ValidateParameters();
 				if (!(p >= 0.0 && p < 1.0))
 					throw StatisticsError("Probability must be in [0, 1) in ExponentialDistribution::inverseCdf");
-				return -std::log(MML::Real(1.0) - p) / lambda;
+				return -std::log1p(-p) / lambda;
 			}
 
 			/// @brief Get the mean of the distribution
@@ -810,9 +871,8 @@ namespace MML
 			template<class URBG> Real sample(URBG& gen) const
 			{
 				ValidateParameters();
-				Real u = SampleUniform01(gen);
-				if (u < static_cast<MML::Real>(1e-300)) u = static_cast<MML::Real>(1e-300);
-				if (u > MML::Real(1.0) - static_cast<MML::Real>(1e-16)) u = MML::Real(1.0) - static_cast<MML::Real>(1e-16);
+				Real u;
+				do { u = SampleUniform01(gen); } while (u <= 0 || u >= 1);
 				return mu + sigma * std::log(u / (MML::Real(1.0) - u));
 			}
 			/// @brief Draw a random variate using MML's thread-local engine.
@@ -828,7 +888,8 @@ namespace MML
 				// Standard logistic PDF: f(x) = e^(-z) / (σ(1 + e^(-z))²)
 				// where z = (x - μ) / σ
 				Real z = (x - mu) / sigma;
-				Real exp_neg_z = std::exp(-z);
+				// The density is symmetric; e^(-|z|) cannot overflow
+				Real exp_neg_z = std::exp(-std::abs(z));
 				Real denom = MML::Real(1.0) + exp_neg_z;
 				return exp_neg_z / (sigma * denom * denom);
 			}
@@ -981,13 +1042,7 @@ namespace MML
 			{
 				ValidateParameters();
 				if (x < 0.0) return 0.0;
-				if (x == MML::Real(0.0)) return (shape < MML::Real(1.0)) ? std::numeric_limits<Real>::infinity()
-				                                  : (shape == MML::Real(1.0) ? MML::Real(1.0)/scale : MML::Real(0.0));
-				
-				// Use log-space for numerical stability
-				Real logPdf = (shape - MML::Real(1.0)) * std::log(x) - x / scale
-				            - shape * std::log(scale) - std::lgamma(shape);
-				return std::exp(logPdf);
+				return StatisticsDetail::UnitGammaPdf(shape, x / scale) / scale;
 			}
 
 			/// @brief Cumulative distribution function (CDF)
@@ -1048,9 +1103,10 @@ namespace MML
 			template<class URBG> Real sample(URBG& gen) const
 			{
 				ValidateParameters();
-				Real x = SampleGamma(gen, alpha, 1.0);
-				Real y = SampleGamma(gen, beta, 1.0);
-				return x / (x + y);
+				// Both gamma samples can underflow to zero for small shapes, so take the ratio of logarithms.
+				Real logX = SampleLogGamma(gen, alpha);
+				Real logY = SampleLogGamma(gen, beta);
+				return MML::Real(1.0) / (MML::Real(1.0) + std::exp(logY - logX));
 			}
 			/// @brief Draw a random variate using MML's thread-local engine.
 			Real sample() const { ValidateParameters(); return sample(Random::Engine()); }
@@ -1065,10 +1121,9 @@ namespace MML
 				if (x == MML::Real(1.0)) return (beta < MML::Real(1.0)) ? std::numeric_limits<Real>::infinity()
 				                                 : (beta == MML::Real(1.0) ? alpha : MML::Real(0.0));
 
-				// Log-space for numerical stability
-				Real logPdf = (alpha - MML::Real(1.0)) * std::log(x) + (beta - MML::Real(1.0)) * std::log(MML::Real(1.0) - x)
-				            - std::lgamma(alpha) - std::lgamma(beta) + std::lgamma(alpha + beta);
-				return std::exp(logPdf);
+				using S = SpecialFunctions::SpecialFunctionsDetail::ShapeReal;
+				const S y = 1 - S(x);
+				return static_cast<Real>(std::exp(StatisticsDetail::BetaLogKernel(x, y, alpha, beta) - std::log(S(x)) - std::log(y)));
 			}
 
 			/// @brief Cumulative distribution function (CDF)
@@ -1145,7 +1200,10 @@ namespace MML
 				if (x == MML::Real(0.0)) return (shape < MML::Real(1.0)) ? std::numeric_limits<Real>::infinity()
 				                                  : (shape == MML::Real(1.0) ? MML::Real(1.0)/scale : MML::Real(0.0));
 				Real z = x / scale;
-				return (shape / scale) * std::pow(z, shape - MML::Real(1.0)) * std::exp(-std::pow(z, shape));
+				if (std::isinf(z)) return 0.0;
+				// In logarithms: z^(shape-1) can overflow where the exponential is zero
+				Real logZ = std::log(z);
+				return (shape / scale) * std::exp((shape - MML::Real(1.0)) * logZ - std::exp(shape * logZ));
 			}
 
 			/// @brief Cumulative distribution function (CDF)
@@ -1153,7 +1211,7 @@ namespace MML
 			{
 				ValidateParameters();
 				if (x <= 0.0) return 0.0;
-				return MML::Real(1.0) - std::exp(-std::pow(x / scale, shape));
+				return -std::expm1(-std::pow(x / scale, shape));
 			}
 
 			/// @brief Inverse CDF (quantile function) - closed form
@@ -1164,7 +1222,7 @@ namespace MML
 					throw StatisticsError("Probability must not be NaN in WeibullDistribution::inverseCdf");
 				if (p <= 0.0) return 0.0;
 				if (p >= 1.0) return std::numeric_limits<Real>::infinity();
-				return scale * std::pow(-std::log(MML::Real(1.0) - p), MML::Real(1.0) / shape);
+				return scale * std::pow(-std::log1p(-p), MML::Real(1.0) / shape);
 			}
 
 			Real mean() const { ValidateParameters(); return scale * std::tgamma(MML::Real(1.0) + MML::Real(1.0) / shape); }
@@ -1214,7 +1272,8 @@ namespace MML
 			{
 				ValidateParameters();
 				if (x < xm) return 0.0;
-				return alpha * std::pow(xm, alpha) / std::pow(x, alpha + MML::Real(1.0));
+				// The ratio xm/x is at most one, so its power cannot overflow
+				return alpha / x * std::pow(xm / x, alpha);
 			}
 
 			/// @brief Cumulative distribution function (CDF)
@@ -1222,7 +1281,7 @@ namespace MML
 			{
 				ValidateParameters();
 				if (x < xm) return 0.0;
-				return MML::Real(1.0) - std::pow(xm / x, alpha);
+				return -std::expm1(-alpha * std::log1p((x - xm) / xm));
 			}
 
 			/// @brief Inverse CDF (quantile function) - closed form
@@ -1233,7 +1292,7 @@ namespace MML
 					throw StatisticsError("Probability must not be NaN in ParetoDistribution::inverseCdf");
 				if (p <= 0.0) return xm;
 				if (p >= 1.0) return std::numeric_limits<Real>::infinity();
-				return xm / std::pow(MML::Real(1.0) - p, MML::Real(1.0) / alpha);
+				return xm * std::exp(-std::log1p(-p) / alpha);
 			}
 
 			/// @brief Mean (only defined for α > 1)
@@ -1321,8 +1380,7 @@ namespace MML
 			Real variance() const 
 			{
 				ValidateParameters();
-				Real expSigma2 = std::exp(sigma * sigma);
-				return std::exp(MML::Real(2.0) * mu + sigma * sigma) * (expSigma2 - MML::Real(1.0));
+				return std::exp(MML::Real(2.0) * mu + sigma * sigma) * std::expm1(sigma * sigma);
 			}
 			Real median() const { ValidateParameters(); return std::exp(mu); }
 

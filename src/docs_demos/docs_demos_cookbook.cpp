@@ -12,13 +12,10 @@
 #include <mml/base/Function.h>
 #include <mml/base/ComplexFunction.h>
 #include <mml/base/ChebyshevApproximation.h>
-#include <mml/base/Combinatorics.h>
 #include <mml/base/InterpolatedFunction.h>
 #include <mml/base/Polynom.h>
 #include <mml/base/Geometry/Geometry3D.h>
 #include <mml/base/Geometry/Geometry3DBodies.h>
-#include <mml/base/Graph.h>
-#include <mml/base/NumberTheory.h>
 #include <mml/base/Quaternions.h>
 #include <mml/base/ODESystem.h>
 #include <mml/interfaces/IODESystemWithEvents.h>
@@ -36,7 +33,6 @@
 #include <mml/core/MetricTensor.h>
 #include <mml/base/Tensor/Tensor2.h>
 #include <mml/base/Tensor/Tensor4.h>
-#include <mml/core/DifferentialGeometry/Frames.h>
 #include <mml/core/Integration.h>
 #include <mml/core/Integration/MonteCarloIntegration.h>
 #include <mml/core/Integration/PathIntegration.h>
@@ -51,7 +47,6 @@
 #include <mml/algorithms/Fourier/FourierRealFFT.h>
 #include <mml/algorithms/Fourier/FourierSpectrum.h>
 #include <mml/algorithms/Fourier/FourierWindowing.h>
-#include <mml/algorithms/GraphAlg.h>
 #include <mml/algorithms/ComputationalGeometry.h>
 #include <mml/algorithms/CompGeometry/KDTree.h>
 #include <mml/algorithms/Statistics.h>
@@ -66,8 +61,6 @@
 #include <mml/algorithms/CurveFitting.h>
 #include <mml/algorithms/Optimization/Optimization.h>
 #include <mml/algorithms/Optimization/OptimizationMultidim.h>
-#include <mml/algorithms/Optimization/LinearProgramming.h>
-#include <mml/algorithms/Geodesic.h>
 #include <mml/tools/DataLoader.h>
 #endif
 
@@ -740,34 +733,10 @@ namespace
 		    << "; BFGS x = " << bfgs.xmin << ", f = " << bfgs.fmin << "\n";
 	}
 
-	// 5.3 Linear programming - production planning model
-	void Cookbook_Recipe05_3_LinearProgramming(std::ostream& out)
-	{
-		// --- Setup: maximize profit 40*x + 30*y subject to resource limits
-		Optimization::LinearProgram lp(2, "ProductionPlan");
-		lp.SetVariableNames({ "standard", "premium" });
-		lp.SetObjective({ 40.0, 30.0 }, Optimization::LPObjective::Maximize);
-		lp.AddConstraint({ 2.0, 1.0 }, Optimization::LPConstraintType::LessEqual, 100.0, "machine-hours");
-		lp.AddConstraint({ 1.0, 1.0 }, Optimization::LPConstraintType::LessEqual, 80.0, "assembly-hours");
-		lp.AddConstraint({ 1.0, 0.0 }, Optimization::LPConstraintType::LessEqual, 40.0, "standard-demand");
-
-		// --- Solve: dense full-tableau simplex; variables are nonnegative by default
-		Optimization::LinearProgrammingResult result = Optimization::SolveLP(lp);
-
-		out << "  [5.3] LP status: " << result.statusMessage();
-		if (result.IsOptimal()) {
-			out << ", standard = " << result.x[0]
-			    << ", premium = " << result.x[1]
-			    << ", profit = " << result.objectiveValue;
-		}
-		out << "\n";
-	}
-
 	void Cookbook_Recipe05_Optimization(std::ostream& out)
 	{
 		Cookbook_Recipe05_1_RealFunctionGoldenAndBrent(out);
 		Cookbook_Recipe05_2_MultidimFunction(out);
-		Cookbook_Recipe05_3_LinearProgramming(out);
 	}
 
 	///////////////////////////////////////////////////////////////////////////
@@ -2157,20 +2126,7 @@ namespace
 	}
 
 	// 15.4 Compute a Frenet frame
-	void Cookbook_Recipe15_4_FrenetFrame(std::ostream& out)
-	{
-		Curves::HelixCurve helix(1.5, 0.4);
-		Real t = 1.0;
-		Vector3Cartesian tangent, normal, binormal;
-		helix.getMovingTrihedron(t, tangent, normal, binormal);
-		auto frame = DifferentialGeometry::ComputeFrenetFrame<3>(helix, t);
 
-		out << "  [15.4] Frenet frame at t=1: T=" << tangent
-		    << ", N=" << normal
-		    << ", B=" << binormal
-		    << ", speed=" << frame.speed
-		    << ", curvature=" << frame.curvature << "\n";
-	}
 
 	// 15.5 Inspect surface normals and curvatures
 	void Cookbook_Recipe15_5_SurfaceProperties(std::ostream& out)
@@ -2212,7 +2168,6 @@ namespace
 		Cookbook_Recipe15_1_BuiltIns(out);
 		Cookbook_Recipe15_2_CustomDefinitions(out);
 		Cookbook_Recipe15_3_CurveProperties(out);
-		Cookbook_Recipe15_4_FrenetFrame(out);
 		Cookbook_Recipe15_5_SurfaceProperties(out);
 		Cookbook_Recipe15_6_FundamentalForms(out);
 	}
@@ -2848,230 +2803,6 @@ namespace
 	}
 
 	///////////////////////////////////////////////////////////////////////////
-	// Recipe 24: Graph algorithms
-	///////////////////////////////////////////////////////////////////////////
-
-	template<typename V, typename E>
-	std::string GraphPathNames(const Graph<V, E>& graph, const std::vector<size_t>& path)
-	{
-		std::ostringstream text;
-		for (size_t i = 0; i < path.size(); ++i) {
-			if (i > 0) text << " -> ";
-			text << graph.vertexData(path[i]);
-		}
-		return text.str();
-	}
-
-	std::string GraphIndices(const std::vector<size_t>& indices)
-	{
-		std::ostringstream text;
-		text << "[";
-		for (size_t i = 0; i < indices.size(); ++i) {
-			if (i > 0) text << ", ";
-			text << indices[i];
-		}
-		text << "]";
-		return text.str();
-	}
-
-	// 24.1 Build, traverse, and inspect a graph
-	void Cookbook_Recipe24_1_TraversalAndComponents(std::ostream& out)
-	{
-		Graph<std::string> network(Graph<std::string>::Type::Undirected);
-		for (const char* name : { "A", "B", "C", "D", "E", "F" })
-			network.addVertex(name);
-		network.addEdge(0, 1);
-		network.addEdge(1, 2);
-		network.addEdge(0, 2);
-		network.addEdge(3, 4);
-
-		auto bfs = BFS(network, 0);
-		auto dfs = DFS(network, 0);
-		auto components = ConnectedComponents(network);
-
-		out << "  [24.1] BFS = " << GraphPathNames(network, bfs.visitOrder)
-		    << ", DFS = " << GraphPathNames(network, dfs.visitOrder)
-		    << ", connected components = " << components.numComponents << "\n";
-	}
-
-	// 24.2 Find best routes with BFS, Dijkstra, and A*
-	void Cookbook_Recipe24_2_BestRoutes(std::ostream& out)
-	{
-		Graph<std::string> roads(Graph<std::string>::Type::Undirected);
-		for (const char* name : { "Depot", "Museum", "Park", "Station", "Harbor" })
-			roads.addVertex(name);
-		roads.addEdge(0, 1, 2.0);
-		roads.addEdge(0, 2, 4.0);
-		roads.addEdge(1, 2, 1.0);
-		roads.addEdge(1, 3, 5.0);
-		roads.addEdge(2, 3, 1.5);
-		roads.addEdge(3, 4, 2.0);
-		roads.addEdge(2, 4, 6.0);
-
-		std::vector<Vec3Cart> position{
-			{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {3, 2, 0}, {5, 2, 0}
-		};
-		auto heuristic = [&](size_t vertex, size_t target) {
-			return (position[target] - position[vertex]).NormL2();
-		};
-
-		auto hops = ShortestPathUnweighted(roads, 0, 4);
-		auto dijkstra = DijkstraPath(roads, 0, 4);
-		auto astar = AStarPath(roads, 0, 4, heuristic);
-
-		out << "  [24.2] fewest hops: " << GraphPathNames(roads, hops.path)
-		    << "; shortest weighted route: " << GraphPathNames(roads, dijkstra.path)
-		    << " (" << dijkstra.totalWeight << "), A* explored " << astar.nodesExplored << " nodes\n";
-	}
-
-	// 24.3 Schedule dependent tasks and find the critical path
-	void Cookbook_Recipe24_3_DAGScheduling(std::ostream& out)
-	{
-		Graph<std::string> project(Graph<std::string>::Type::Directed);
-		for (const char* task : { "Start", "Design", "Procure", "Build", "Test", "Deploy" })
-			project.addVertex(task);
-		project.addEdge(0, 1, 3.0);
-		project.addEdge(0, 2, 2.0);
-		project.addEdge(1, 3, 5.0);
-		project.addEdge(2, 3, 4.0);
-		project.addEdge(3, 4, 2.0);
-		project.addEdge(4, 5, 1.0);
-
-		auto order = TopologicalSort(project);
-		auto critical = LongestPathDAG(project, 0);
-		Graph<std::string> invalid = project;
-		invalid.addEdge(5, 1);
-		auto cycle = FindCycle(invalid);
-
-		out << "  [24.3] topological order: " << GraphPathNames(project, order.order)
-		    << "; critical path: " << GraphPathNames(project, critical.pathTo(5))
-		    << " (duration " << critical.distance[5] << "), added back-edge cycle = "
-		    << std::boolalpha << cycle.hasCycle << "\n";
-	}
-
-	// 24.4 Design the cheapest connected network
-	void Cookbook_Recipe24_4_MinimumSpanningTree(std::ostream& out)
-	{
-		Graph<std::string> sites(Graph<std::string>::Type::Undirected);
-		for (const char* site : { "A", "B", "C", "D", "E" })
-			sites.addVertex(site);
-		sites.addEdge(0, 1, 4.0);
-		sites.addEdge(0, 2, 2.0);
-		sites.addEdge(1, 2, 1.0);
-		sites.addEdge(1, 3, 5.0);
-		sites.addEdge(2, 3, 8.0);
-		sites.addEdge(2, 4, 10.0);
-		sites.addEdge(3, 4, 2.0);
-
-		auto kruskal = Kruskal(sites);
-		auto prim = Prim(sites);
-
-		out << "  [24.4] cheapest network = " << kruskal.totalWeight
-		    << " using " << kruskal.edges.size() << " edges; Prim agrees = "
-		    << (std::abs(prim.totalWeight - kruskal.totalWeight) < 1e-12) << "\n";
-	}
-
-	// 24.5 Find single points of failure
-	void Cookbook_Recipe24_5_NetworkResilience(std::ostream& out)
-	{
-		Graph<std::string> routers(Graph<std::string>::Type::Undirected);
-		for (const char* router : { "A", "B", "C", "D", "E", "F" })
-			routers.addVertex(router);
-		routers.addEdge(0, 1);
-		routers.addEdge(1, 2);
-		routers.addEdge(2, 0); // resilient triangle
-		routers.addEdge(1, 3); // bridge to second region
-		routers.addEdge(3, 4);
-		routers.addEdge(4, 5);
-		routers.addEdge(5, 3); // resilient triangle
-
-		auto resilience = UndirectedConnectivity(routers);
-
-		out << "  [24.5] articulation routers = " << GraphIndices(resilience.articulationPoints)
-		    << ", bridges = " << resilience.bridges.size()
-		    << ", biconnected regions = " << resilience.biconnectedComponents.size() << "\n";
-	}
-
-	// 24.6 Detect cycles and strongly connected subsystems
-	void Cookbook_Recipe24_6_StrongComponents(std::ostream& out)
-	{
-		Graph<std::string> services(Graph<std::string>::Type::Directed);
-		for (const char* service : { "API", "Auth", "Users", "Billing", "Email", "Audit" })
-			services.addVertex(service);
-		services.addEdge(0, 1);
-		services.addEdge(1, 2);
-		services.addEdge(2, 0); // mutually dependent subsystem
-		services.addEdge(2, 3);
-		services.addEdge(3, 4);
-		services.addEdge(4, 3); // second SCC
-		services.addEdge(4, 5);
-
-		auto cycle = FindCycle(services);
-		auto components = CondensationDAG(services);
-
-		out << "  [24.6] cycle = " << GraphPathNames(services, cycle.cycle)
-		    << ", SCCs = " << components.numComponents
-		    << ", condensation edges = " << components.condensationEdges.size() << "\n";
-	}
-
-	// 24.7 Calculate maximum throughput and bottleneck cut
-	void Cookbook_Recipe24_7_MaxFlowMinCut(std::ostream& out)
-	{
-		Graph<std::string> pipes(Graph<std::string>::Type::Directed);
-		for (const char* node : { "Source", "A", "B", "C", "D", "Sink" })
-			pipes.addVertex(node);
-		pipes.addEdge(0, 1, 16);
-		pipes.addEdge(0, 2, 13);
-		pipes.addEdge(1, 2, 10);
-		pipes.addEdge(2, 1, 4);
-		pipes.addEdge(1, 3, 12);
-		pipes.addEdge(2, 4, 14);
-		pipes.addEdge(3, 2, 9);
-		pipes.addEdge(4, 3, 7);
-		pipes.addEdge(3, 5, 20);
-		pipes.addEdge(4, 5, 4);
-
-		auto flow = Dinic(pipes, 0, 5);
-
-		out << "  [24.7] maximum flow = " << flow.maxFlow
-		    << ", minimum cut has " << flow.cutEdges.size() << " edges; source side = "
-		    << GraphIndices(flow.sourceSide) << "\n";
-	}
-
-	// 24.8 Assign jobs to workers with bipartite matching
-	void Cookbook_Recipe24_8_BipartiteMatching(std::ostream& out)
-	{
-		Graph<std::string> assignments(Graph<std::string>::Type::Undirected);
-		for (const char* name : { "Ana", "Bo", "Cy", "Weld", "Inspect", "Pack" })
-			assignments.addVertex(name);
-		assignments.addEdge(0, 3);
-		assignments.addEdge(0, 4);
-		assignments.addEdge(1, 3);
-		assignments.addEdge(1, 5);
-		assignments.addEdge(2, 4);
-		assignments.addEdge(2, 5);
-
-		auto matching = HopcroftKarp(assignments, std::vector<size_t>{ 0, 1, 2 });
-
-		out << "  [24.8] assigned " << matching.cardinality << " workers:";
-		for (const auto& [worker, job] : matching.matching)
-			out << " " << assignments.vertexData(worker) << "->" << assignments.vertexData(job);
-		out << "\n";
-	}
-
-	void Cookbook_Recipe24_GraphAlgorithms(std::ostream& out)
-	{
-		Cookbook_Recipe24_1_TraversalAndComponents(out);
-		Cookbook_Recipe24_2_BestRoutes(out);
-		Cookbook_Recipe24_3_DAGScheduling(out);
-		Cookbook_Recipe24_4_MinimumSpanningTree(out);
-		Cookbook_Recipe24_5_NetworkResilience(out);
-		Cookbook_Recipe24_6_StrongComponents(out);
-		Cookbook_Recipe24_7_MaxFlowMinCut(out);
-		Cookbook_Recipe24_8_BipartiteMatching(out);
-	}
-
-	///////////////////////////////////////////////////////////////////////////
 	// Recipe 25: DAE solvers
 	///////////////////////////////////////////////////////////////////////////
 
@@ -3313,131 +3044,7 @@ namespace
 		Cookbook_Recipe27_7_CountAndLocateRoots(out);
 	}
 
-	///////////////////////////////////////////////////////////////////////////
-	// Recipe 30: Combinatorics and number theory
-	///////////////////////////////////////////////////////////////////////////
-
-	// 30.1 Select a committee, then assign distinct roles
-	void Cookbook_Recipe30_1_CommitteesAndRoles(std::ostream& out)
-	{
-		const int people = 10;
-		const int committeeSize = 4;
-		long long committeeCount = Combinatorics::BinomialCoefficient(people, committeeSize);
-		long long rolesPerCommittee = Combinatorics::FallingFactorial(committeeSize, 3);
-
-		long long enumeratedCommittees = 0;
-		long long enumeratedRoleAssignments = 0;
-		std::vector<int> firstCommittee;
-		Combinatorics::ForEachCombination(people, committeeSize, [&](const std::vector<int>& committee) {
-			if (firstCommittee.empty()) firstCommittee = committee;
-			++enumeratedCommittees;
-			Combinatorics::ForEachPermutation(committeeSize, [&](const std::vector<int>&) {
-				++enumeratedRoleAssignments;
-			});
-		});
-
-		out << "  [30.1] committees = " << committeeCount << " (enumerated " << enumeratedCommittees
-		    << "), 3-role assignments per committee = " << rolesPerCommittee
-		    << ", total assignments = " << enumeratedRoleAssignments << "\n";
-	}
-
-	// 30.2 Enumerate constrained integer resource allocations
-	void Cookbook_Recipe30_2_ResourcePartitions(std::ostream& out)
-	{
-		const int units = 12;
-		long long allPartitions = Combinatorics::PartitionCount(units);
-		long long feasible = 0;
-		std::vector<int> firstFeasible;
-		Combinatorics::ForEachPartition(units, [&](const std::vector<int>& allocation) {
-			if (allocation.size() == 3 && allocation.front() <= 6 && allocation.back() >= 2) {
-				if (firstFeasible.empty()) firstFeasible = allocation;
-				++feasible;
-			}
-		});
-
-		out << "  [30.2] partitions of 12 = " << allPartitions
-		    << ", feasible 3-project allocations (2..6 each) = " << feasible
-		    << ", first = " << GraphIndices(std::vector<size_t>(firstFeasible.begin(), firstFeasible.end())) << "\n";
-	}
-
-	// 30.3 Count groupings of labeled objects
-	void Cookbook_Recipe30_3_LabeledGroups(std::ostream& out)
-	{
-		const int students = 8;
-		long long exactlyThreeTeams = Combinatorics::StirlingSecond(students, 3);
-		long long anyNumberOfTeams = Combinatorics::BellNumber(students);
-		long long threeNamedTeams = exactlyThreeTeams * Combinatorics::FallingFactorial(3, 3);
-
-		out << "  [30.3] group 8 students: exactly 3 unlabeled teams = " << exactlyThreeTeams
-		    << ", 3 named teams = " << threeNamedTeams
-		    << ", any number of nonempty teams = " << anyNumberOfTeams << "\n";
-	}
-
-	// 30.4 Analyze an integer through its prime structure
-	void Cookbook_Recipe30_4_PrimeStructure(std::ostream& out)
-	{
-		const long long value = 360360;
-		auto powers = NumberTheory::FactorizePowers(value);
-		const std::uint64_t primeA = 1000000007ull;
-		const std::uint64_t primeB = 1000000009ull;
-		auto semiprimeFactors = NumberTheory::Factorize(primeA * primeB);
-
-		out << "  [30.4] " << value << " factors:";
-		for (const auto& [prime, exponent] : powers)
-			out << " " << prime << "^" << exponent;
-		out << "; divisors = " << NumberTheory::DivisorCount(value)
-		    << ", divisor sum = " << NumberTheory::DivisorSum(value)
-		    << ", phi = " << NumberTheory::EulerTotient(value)
-		    << ", mu = " << NumberTheory::MobiusMu(value)
-		    << "; large semiprime -> " << semiprimeFactors[0] << " * " << semiprimeFactors[1] << "\n";
-	}
-
-	// 30.5 Educational RSA-style encryption round trip
-	void Cookbook_Recipe30_5_ToyRSA(std::ostream& out)
-	{
-		const std::uint64_t p = 61, q = 53;
-		const std::uint64_t modulus = p * q;
-		const long long phi = static_cast<long long>((p - 1) * (q - 1));
-		const std::uint64_t publicExponent = 17;
-		const std::uint64_t privateExponent = NumberTheory::ModInverse(publicExponent, phi);
-		const std::uint64_t message = 65;
-		const std::uint64_t encrypted = NumberTheory::ModPow(message, publicExponent, modulus);
-		const std::uint64_t decrypted = NumberTheory::ModPow(encrypted, privateExponent, modulus);
-
-		out << "  [30.5] toy RSA: n=" << modulus << ", phi=" << phi << ", e=" << publicExponent
-		    << ", d=" << privateExponent << ", " << message << " -> " << encrypted
-		    << " -> " << decrypted << " (educational only)\n";
-	}
-
-	// 30.6 Synchronize repeating schedules with CRT
-	void Cookbook_Recipe30_6_ChineseRemainder(std::ostream& out)
-	{
-		auto coprime = NumberTheory::ChineseRemainder({ 2, 3, 2 }, { 3, 5, 7 });
-		auto nonCoprime = NumberTheory::ChineseRemainder({ 1, 4 }, { 6, 9 });
-		long long bezoutX, bezoutY;
-		long long gcd = NumberTheory::ExtendedGcd(6, 9, bezoutX, bezoutY);
-		bool inconsistentRejected = false;
-		try {
-			(void)NumberTheory::ChineseRemainder({ 0, 1 }, { 2, 4 });
-		} catch (const DomainError&) {
-			inconsistentRejected = true;
-		}
-
-		out << "  [30.6] CRT: first alignment = " << coprime.first << " mod " << coprime.second
-		    << ", non-coprime alignment = " << nonCoprime.first << " mod " << nonCoprime.second
-		    << ", gcd(6,9) = " << gcd << " = 6*(" << bezoutX << ") + 9*(" << bezoutY
-		    << "), inconsistent rejected = " << std::boolalpha << inconsistentRejected << "\n";
-	}
-
-	void Cookbook_Recipe30_CombinatoricsAndNumberTheory(std::ostream& out)
-	{
-		Cookbook_Recipe30_1_CommitteesAndRoles(out);
-		Cookbook_Recipe30_2_ResourcePartitions(out);
-		Cookbook_Recipe30_3_LabeledGroups(out);
-		Cookbook_Recipe30_4_PrimeStructure(out);
-		Cookbook_Recipe30_5_ToyRSA(out);
-		Cookbook_Recipe30_6_ChineseRemainder(out);
-	}
+	// Recipe 30 moved to MML-Packages-Private docs_demos/mml_ext/docs_demo_arithmetic_cookbook.cpp.
 
 	///////////////////////////////////////////////////////////////////////////
 	// Recipe 19: Coordinate transformations  (story arc 19 -> 20 -> 21 -> 22)
@@ -3682,81 +3289,15 @@ namespace
 	///////////////////////////////////////////////////////////////////////////
 
 	// 22.1 Truly curved: the sphere's induced metric and Theorema Egregium
-	void Cookbook_Recipe22_1_InducedMetric(std::ostream& out)
-	{
-		Surfaces::Sphere sphere(2.0);                   // R = 2, parametrized by (theta, phi)
-		DifferentialGeometry::InducedMetric2D g(sphere);
 
-		VectorN<Real, 2> pos{ Constants::PI / 3, 0.5 }; // theta = 60 deg
-		Tensor2<2> g_ij = g(pos);
-
-		Real K = DifferentialGeometry::GaussianCurvatureIntrinsic(g, pos);
-
-		out << "  [22.1] induced metric: g_tt = " << g_ij(0, 0) << " (R^2 = 4), g_pp = "
-		    << g_ij(1, 1) << " (R^2 sin^2 t = 3)\n"
-		    << "  [22.1] Gaussian curvature K = " << K << " (exact 1/R^2 = 0.25)\n";
-	}
 
 	// 22.2 Geodesics on the sphere: great circles ('why planes fly over the pole')
-	void Cookbook_Recipe22_2_Geodesics(std::ostream& out)
-	{
-		Surfaces::Sphere sphere(1.0);
-		DifferentialGeometry::InducedMetric2D metric(sphere);
 
-		// start on the equator heading north-east at unit speed
-		VectorN<Real, 2> pos0{ Constants::PI / 2, 0.0 };
-		VectorN<Real, 2> vel0{ -1.0 / std::sqrt(2.0), 1.0 / std::sqrt(2.0) };
-
-		auto sol = IntegrateGeodesicFixedStep<2>(metric, pos0, vel0, 0.0, 2 * Constants::PI, 2000);
-
-		auto end = sol.getXValuesAtEnd();               // (theta, phi, vtheta, vphi)
-		Real speedSq = end[2] * end[2] + std::sin(end[0]) * std::sin(end[0]) * end[3] * end[3];
-
-		out << "  [22.2] after one circumference (lambda = 2 pi): theta = " << end[0]
-		    << " (start pi/2 = " << Constants::PI / 2 << "), phi = " << end[1]
-		    << " (start + 2 pi = " << 2 * Constants::PI << ")\n"
-		    << "  [22.2] |v|^2 conserved: " << speedSq << " (exact 1)\n";
-	}
 
 	// 22.3 FINALE - holonomy: parallel transport around a latitude circle
-	void Cookbook_Recipe22_3_Holonomy(std::ostream& out)
-	{
-		Surfaces::Sphere sphere(1.0);
-		DifferentialGeometry::InducedMetric2D metric(sphere);
 
-		const Real theta0 = Constants::PI / 3;          // 60 deg colatitude circle
-		ParametricCurveFromStdFunc<2> latitude(std::function<VectorN<Real, 2>(Real)>(
-			[theta0](Real t) { return VectorN<Real, 2>{ theta0, t }; }));
 
-		VectorN<Real, 2> V0{ 1.0, 0.0 };                // unit vector pointing south
-		auto sol = IntegrateParallelTransportFixedStep<2>(metric, latitude, V0, 0.0, 2 * Constants::PI, 2000);
 
-		auto Vend = sol.getXValuesAtEnd();
-
-		// angle between start and transported vector, measured BY THE METRIC
-		VectorN<Real, 2> pos{ theta0, 0.0 };
-		Tensor2<2> g_ij = metric(pos);
-		Real dot = 0.0, n0 = 0.0, n1 = 0.0;
-		for (int i = 0; i < 2; i++)
-			for (int j = 0; j < 2; j++) {
-				dot += g_ij(i, j) * V0[i] * Vend[j];
-				n0  += g_ij(i, j) * V0[i] * V0[j];
-				n1  += g_ij(i, j) * Vend[i] * Vend[j];
-			}
-		Real angle = std::acos(dot / std::sqrt(n0 * n1));
-
-		out << "  [22.3] transported around the 60 deg circle: V = (" << Vend[0] << ", " << Vend[1]
-		    << "), started as (1, 0)\n"
-		    << "  [22.3] holonomy angle = " << angle << " (Gauss-Bonnet: K x cap area = 2 pi (1 - cos 60) = pi = "
-		    << Constants::PI << ")\n";
-	}
-
-	void Cookbook_Recipe22_DifferentialGeometry(std::ostream& out)
-	{
-		Cookbook_Recipe22_1_InducedMetric(out);
-		Cookbook_Recipe22_2_Geodesics(out);
-		Cookbook_Recipe22_3_Holonomy(out);
-	}
 } // namespace
 
 void Docs_Demo_KDTreeContracts()
@@ -3850,11 +3391,8 @@ void Docs_Demo_Cookbook()
 	Cookbook_Recipe19_CoordinateTransformations(out);
 	Cookbook_Recipe20_Fields(out);
 	Cookbook_Recipe21_Tensors(out);
-	Cookbook_Recipe22_DifferentialGeometry(out);
 	Cookbook_Recipe23_FourierAlgorithms(out);
-	Cookbook_Recipe24_GraphAlgorithms(out);
 	Cookbook_Recipe25_DAESolvers(out);
 	Cookbook_Recipe27_ComplexAnalysis(out);
-	Cookbook_Recipe30_CombinatoricsAndNumberTheory(out);
 	out << "=== Cookbook demo done ===\n";
 }

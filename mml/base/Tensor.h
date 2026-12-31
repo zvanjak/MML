@@ -24,7 +24,6 @@
 #if !defined MML_TENSOR_H
 #define MML_TENSOR_H
 
-#include <mml/base/Tensor/Rank1Tensor.h>
 #include <mml/base/Tensor/Tensor2.h>
 #include <mml/base/Tensor/Tensor3.h>
 #include <mml/base/Tensor/Tensor4.h>

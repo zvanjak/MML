@@ -74,6 +74,7 @@ namespace MML::Systems
 			}
 			result.jacobian = Matrix<Real>(dimension, dimension, NoEstimate);
 			Vector<Real> function(dimension), step(dimension);
+			Real previousResidual = std::numeric_limits<Real>::infinity();
 			for (;;) {
 				std::fill(function.begin(), function.end(), NoEstimate);
 				if (result.function_evaluations == std::numeric_limits<int>::max()) {
@@ -97,6 +98,11 @@ namespace MML::Systems
 					return result;
 				}
 				const bool converged = result.convergenceResidual < tolerance;
+				// In a slow system the rates are below the tolerance everywhere. The point is therefore refined
+				// until the Newton step is small as well, or cannot improve it any further.
+				const bool refine = converged && result.convergenceResidual != 0 && result.iterations < maxIterations
+					&& result.convergenceResidual < previousResidual;
+				previousResidual = result.convergenceResidual;
 				if (!converged && result.iterations == maxIterations) {
 					FixedPointAnalysisDetail::Fail(result, AlgorithmStatus::MaxIterationsExceeded,
 						"Newton iteration exhausted its update budget (residual=" + std::to_string(result.convergenceResidual) + ")");
@@ -111,23 +117,29 @@ namespace MML::Systems
 					FixedPointAnalysisDetail::Fail(result, AlgorithmStatus::NumericalInstability, "Nonfinite fixed-point Jacobian output");
 					return result;
 				}
-				if (converged) {
+				const auto accept = [&] {
 					ClassifyFixedPoint(result);
 					return result;
-				}
+				};
+				if (converged && !refine)
+					return accept();
 				try {
 					LUSolver<Real> solver(result.jacobian);
 					step = solver.Solve(function * static_cast<MML::Real>(-1.0));
 				}
 				catch (const SingularMatrixError& error) {
+					if (converged) return accept();
 					FixedPointAnalysisDetail::Fail(result, AlgorithmStatus::SingularMatrix, error.what());
 					return result;
 				}
 				catch (const MatrixNumericalError& error) {
+					if (converged) return accept();
 					FixedPointAnalysisDetail::Fail(result, AlgorithmStatus::NumericalInstability, error.what());
 					return result;
 				}
 				const Vector<Real> nextState = result.location + step;
+				if (converged && !(step.NormL2() > std::sqrt(tolerance) * result.location.NormL2()))
+					return accept();
 				if (!FixedPointAnalysisDetail::IsFinite(step) || !FixedPointAnalysisDetail::IsFinite(nextState)) {
 					FixedPointAnalysisDetail::Fail(result, AlgorithmStatus::NumericalInstability, "Nonfinite Newton step or updated state");
 					return result;
@@ -201,16 +213,23 @@ namespace MML::Systems
 			int negativeReal = 0;
 			bool hasComplex = false;
 			bool allOscillatory = true;
+			// Real or imaginary parts within the rounding errors of the largest eigenvalue count as zero.
+			// The absolute threshold shrinks with it, because slow systems have small eigenvalues.
+			Real largest = 0;
+			for (const auto& eigenvalue : fixedPoint.eigenvalues)
+				largest = std::max(largest, std::abs(eigenvalue));
+			const Real negligible = std::max(Precision::DefaultToleranceStrict * std::min(Real(1), largest),
+				Precision::EigenvalueRoundoff * largest);
 			for (const auto& eigenvalue : fixedPoint.eigenvalues) {
 				const Real realPart = eigenvalue.real();
 				const Real imaginaryPart = eigenvalue.imag();
-				if (std::abs(imaginaryPart) > Precision::DefaultToleranceStrict)
+				if (std::abs(imaginaryPart) > negligible)
 					hasComplex = true;
 				else
 					allOscillatory = false;
-				if (realPart > Precision::DefaultToleranceStrict)
+				if (realPart > negligible)
 					++positiveReal;
-				else if (realPart < -Precision::DefaultToleranceStrict)
+				else if (realPart < -negligible)
 					++negativeReal;
 			}
 

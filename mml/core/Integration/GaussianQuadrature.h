@@ -13,6 +13,7 @@
 #if !defined MML_GAUSSIAN_QUADRATURE_H
 #define MML_GAUSSIAN_QUADRATURE_H
 
+#include <limits>
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -131,6 +132,105 @@ namespace MML
 	/*****                   GAUSS-LAGUERRE                              *****/
 	/*************************************************************************/
 
+	namespace Detail
+	{
+		/// Eigenvalues of the symmetric tridiagonal matrix with the given diagonal; offDiagonal[k] couples k-1 and k.
+		/// Implicit QL iteration (Numerical Recipes 11.4) without eigenvectors; ascending order.
+		inline std::vector<Real> TridiagonalEigenvalues(std::vector<Real> d, std::vector<Real> e)
+		{
+			constexpr int maxIterations = 100;
+			const int n = static_cast<int>(d.size());
+			for (int i = 1; i < n; i++) e[i - 1] = e[i];
+			if (n > 0) e[n - 1] = 0;
+			for (int l = 0; l < n; l++) {
+				for (int iteration = 0;; ++iteration) {
+					int m = l;
+					while (m < n - 1 && std::abs(e[m]) > std::numeric_limits<Real>::epsilon() * (std::abs(d[m]) + std::abs(d[m + 1]))) ++m;
+					if (m == l) break;
+					if (iteration == maxIterations)
+						throw IntegrationTooManySteps("Gaussian quadrature: too many iterations", maxIterations);
+					Real g = (d[l + 1] - d[l]) / (2 * e[l]);
+					Real r = std::hypot(g, Real(1));
+					g = d[m] - d[l] + e[l] / (g + std::copysign(r, g));
+					Real s = 1, c = 1, p = 0;
+					int i = m - 1;
+					for (; i >= l; i--) {
+						const Real f = s * e[i], b = c * e[i];
+						e[i + 1] = r = std::hypot(f, g);
+						if (r == 0) {
+							d[i + 1] -= p;
+							e[m] = 0;
+							break;
+						}
+						s = f / r;
+						c = g / r;
+						g = d[i + 1] - p;
+						r = (d[i] - g) * s + 2 * c * b;
+						p = s * r;
+						d[i + 1] = g + p;
+						g = c * r - b;
+					}
+					if (r == 0 && i >= l) continue;
+					d[l] -= p;
+					e[l] = g;
+					e[m] = 0;
+				}
+			}
+			std::sort(d.begin(), d.end());
+			return d;
+		}
+
+		/// Gaussian rule from the recurrence of its orthonormal polynomials,
+		///     offDiagonal[k+1] p(k+1) = (x - diagonal[k]) p(k) - offDiagonal[k] p(k-1).
+		/// The nodes are the eigenvalues of the tridiagonal matrix (Golub and Welsch 1969), so no two of them can
+		/// be the same root, as happens with Newton's method from asymptotic starting values. One Newton step
+		/// removes the rounding error of the iteration. The weight is 1 / sum p(k)^2, which keeps its relative
+		/// accuracy however small it is. The polynomials are rescaled, because they overflow for high orders.
+		/// @param logIntegral Logarithm of the integral of the weight function
+		/// @param x,w Nodes in ascending order and their weights
+		inline void GaussRuleFromRecurrence(const std::vector<Real>& diagonal, const std::vector<Real>& offDiagonal,
+			Real logIntegral, std::vector<Real>& x, std::vector<Real>& w)
+		{
+			const int n = static_cast<int>(diagonal.size());
+			const Real large = std::sqrt(std::sqrt(std::numeric_limits<Real>::max()));
+			x = TridiagonalEigenvalues(diagonal, offDiagonal);
+			for (int i = 0; i < n; i++) {
+				Real logWeight = 0;
+				for (int pass = 0; pass < 2; pass++) {
+					Real previous = 0, current = 1, previousSlope = 0, slope = 0, squares = 0, logScale = 0;
+					for (int k = 0; k < n; k++) {
+						squares += current * current;
+						const Real below = k > 0 ? offDiagonal[k] : Real(0);
+						const Real above = k + 1 < n ? offDiagonal[k + 1] : Real(1);
+						const Real next = ((x[i] - diagonal[k]) * current - below * previous) / above;
+						const Real nextSlope = (current + (x[i] - diagonal[k]) * slope - below * previousSlope) / above;
+						previous = current;
+						previousSlope = slope;
+						current = next;
+						slope = nextSlope;
+						const Real size = std::max({std::abs(previous), std::abs(current), std::abs(previousSlope), std::abs(slope)});
+						if (size > large) {
+							for (Real* value : {&previous, &current, &previousSlope, &slope}) *value /= size;
+							squares = squares / size / size;
+							logScale += std::log(size);
+						}
+					}
+					if (pass == 0) {
+						const Real step = current / slope;
+						const Real gap = std::min(i > 0 ? x[i] - x[i - 1] : std::numeric_limits<Real>::max(),
+							i + 1 < n ? x[i + 1] - x[i] : std::numeric_limits<Real>::max());
+						if (std::abs(step) < gap / 4) x[i] -= step;
+					}
+					else
+						logWeight = logIntegral - std::log(squares) - 2 * logScale;
+				}
+				w[i] = std::exp(logWeight);
+				if (!std::isfinite(x[i]) || !std::isfinite(w[i]))
+					throw NumericalMethodError("Gaussian quadrature: weight is not representable for the given parameters");
+			}
+		}
+	}
+
 	/**
 	 * @brief Compute Gauss-Laguerre quadrature nodes and weights
 	 *
@@ -151,61 +251,17 @@ namespace MML
 	 */
 	static void GaussLaguerre(std::vector<Real>& x, std::vector<Real>& w, Real alpha = 0.0)
 	{
-		const int MAXIT = 40;
-		// Use relaxed convergence: machine epsilon is too tight for higher-order
-		// polynomial evaluation which loses precision through the recurrence relation
-		const Real EPS = std::max(std::numeric_limits<Real>::epsilon() * 100, 
-		                          static_cast<Real>(1e-15));
-		
-		int n = static_cast<int>(x.size());
 		if (w.size() != x.size())
 			throw VectorDimensionError("GaussLaguerre: x and w must have same size", static_cast<int>(x.size()), static_cast<int>(w.size()));
-		
-		for (int i = 0; i < n; i++)
-		{
-			// Initial approximation for roots
-			Real z;
-			if (i == 0) {
-				z = (MML::Real(1.0) + alpha) * (MML::Real(3.0) + MML::Real(0.92) * alpha) / (MML::Real(1.0) + MML::Real(2.4) * n + MML::Real(1.8) * alpha);
-			} else if (i == 1) {
-				z = x[0] + (MML::Real(15.0) + MML::Real(6.25) * alpha) / (MML::Real(1.0) + MML::Real(0.9) * alpha + MML::Real(2.5) * n);
-			} else {
-				Real ai = Real(i - 1);
-				z = x[i-1] + ((MML::Real(1.0) + MML::Real(2.55) * ai) / (MML::Real(1.9) * ai) + MML::Real(1.26) * ai * alpha /
-				              (MML::Real(1.0) + MML::Real(3.5) * ai)) * (x[i-1] - x[i-2]) / (MML::Real(1.0) + MML::Real(0.3) * alpha);
-			}
-			
-			// Newton-Raphson iteration
-			int its;
-			Real pp, p2;
-			for (its = 0; its < MAXIT; its++)
-			{
-				Real p1 = 1.0;
-				p2 = 0.0;
-				
-				// Evaluate Laguerre polynomial using recurrence
-				for (int j = 0; j < n; j++)
-				{
-					Real p3 = p2;
-					p2 = p1;
-					p1 = ((2 * j + 1 + alpha - z) * p2 - (j + alpha) * p3) / (j + 1);
-				}
-				
-				// Derivative
-				pp = (n * p1 - (n + alpha) * p2) / z;
-				
-				Real z1 = z;
-				z = z1 - p1 / pp;
-					if (std::abs(z - z1) <= EPS * (1.0 + std::abs(z))) break;
-			}
-			if (its >= MAXIT)
-				throw IntegrationTooManySteps("GaussLaguerre: too many iterations", MAXIT);
-			
-			x[i] = z;
-			// Weight formula using gamma functions
-			w[i] = -std::exp(Functions::LGamma(alpha + n) - Functions::LGamma(static_cast<Real>(n))) 
-			       / (pp * n * p2);
+		if (!std::isfinite(alpha) || alpha <= -1)
+			throw NumericalMethodError("GaussLaguerre: alpha must be finite and > -1");
+		std::vector<Real> diagonal(x.size()), offDiagonal(x.size());
+		for (size_t k = 0; k < x.size(); k++) {
+			const Real order = static_cast<Real>(k);
+			diagonal[k] = 2 * order + 1 + alpha;
+			offDiagonal[k] = std::sqrt(order * (order + alpha));
 		}
+		Detail::GaussRuleFromRecurrence(diagonal, offDiagonal, Functions::LGamma(alpha + 1), x, w);
 	}
 
 	/**
@@ -241,65 +297,22 @@ namespace MML
 	 */
 	static void GaussHermite(std::vector<Real>& x, std::vector<Real>& w)
 	{
-		const Real EPS = std::numeric_limits<Real>::epsilon();
-		const Real PIM4 = MML::Real(0.7511255444649425);  // π^(-1/4)
-		const int MAXIT = 15;  // Increased for edge cases
-		
-		int n = static_cast<int>(x.size());
 		if (w.size() != x.size())
 			throw VectorDimensionError("GaussHermite: x and w must have same size", static_cast<int>(x.size()), static_cast<int>(w.size()));
-		
-		int m = (n + 1) / 2;  // Exploit symmetry
-		Real z = 0.0;  // Moved outside loop - needed for initial guess formulas
-		
-		for (int i = 0; i < m; i++)
-		{
-			// Initial approximation for roots (z preserves value from previous iteration)
-			if (i == 0) {
-				z = std::sqrt(static_cast<Real>(2 * n + 1)) - 
-				    MML::Real(1.85575) * std::pow(static_cast<Real>(2 * n + 1), -MML::Real(0.16667));
-			} else if (i == 1) {
-				z = z - MML::Real(1.14) * std::pow(static_cast<Real>(n), MML::Real(0.426)) / z;
-			} else if (i == 2) {
-				z = MML::Real(1.86) * z - MML::Real(0.86) * x[0];
-			} else if (i == 3) {
-				z = MML::Real(1.91) * z - MML::Real(0.91) * x[1];
-			} else {
-				z = MML::Real(2.0) * z - x[i - 2];
-			}
-			
-			// Newton-Raphson iteration
-			int its;
-			Real pp;
-			for (its = 0; its < MAXIT; its++)
-			{
-				Real p1 = PIM4;
-				Real p2 = 0.0;
-				
-				// Evaluate Hermite polynomial using recurrence (normalized form)
-				for (int j = 0; j < n; j++)
-				{
-					Real p3 = p2;
-					p2 = p1;
-					p1 = z * std::sqrt(MML::Real(2.0) / (j + 1)) * p2 -
-					     std::sqrt(static_cast<Real>(j) / (j + 1)) * p3;
-				}
-				
-				// Derivative
-				pp = std::sqrt(static_cast<Real>(2 * n)) * p2;
-				
-				Real z1 = z;
-				z = z1 - p1 / pp;
-				if (std::abs(z - z1) <= EPS * (1.0 + std::abs(z))) break;
-			}
-			if (its >= MAXIT)
-				throw IntegrationTooManySteps("GaussHermite: too many iterations", MAXIT);
-			
-			// Store symmetric nodes and weights
-			x[i] = z;
-			x[n - 1 - i] = -z;
-			w[i] = MML::Real(2.0) / (pp * pp);
-			w[n - 1 - i] = w[i];
+		std::vector<Real> diagonal(x.size()), offDiagonal(x.size());
+		for (size_t k = 0; k < x.size(); k++)
+			offDiagonal[k] = std::sqrt(static_cast<Real>(k) / 2);
+		Detail::GaussRuleFromRecurrence(diagonal, offDiagonal, std::log(Constants::PI) / 2, x, w);
+		std::reverse(x.begin(), x.end());
+		std::reverse(w.begin(), w.end());
+
+		// The rule is symmetric about zero
+		const size_t n = x.size();
+		for (size_t i = 0; i < n - i; i++) {
+			const size_t mirror = n - 1 - i;
+			x[i] = i == mirror ? Real(0) : (x[i] - x[mirror]) / 2;
+			x[mirror] = i == mirror ? Real(0) : -x[i];
+			w[i] = w[mirror] = (w[i] + w[mirror]) / 2;
 		}
 	}
 
@@ -341,98 +354,29 @@ namespace MML
 	static void GaussJacobi(std::vector<Real>& x, std::vector<Real>& w, 
 	                        Real alpha, Real beta)
 	{
-		const int MAXIT = 15;
-		const Real EPS = std::numeric_limits<Real>::epsilon();
-		
-		int n = static_cast<int>(x.size());
 		if (w.size() != x.size())
 			throw VectorDimensionError("GaussJacobi: x and w must have same size", static_cast<int>(x.size()), static_cast<int>(w.size()));
-		if (alpha <= -1.0 || beta <= -1.0)
+		if (!std::isfinite(alpha) || !std::isfinite(beta) || alpha <= -1.0 || beta <= -1.0)
 			throw NumericalMethodError("GaussJacobi: alpha and beta must be > -1");
-		
-		Real alfbet = alpha + beta;
-		Real z = 0.0;  // Moved outside loop - needed for initial guess formulas
-		
-		for (int i = 0; i < n; i++)
-		{
-			// Initial approximation for roots (z preserves value from previous iteration)
-			if (i == 0) {
-				Real an = alpha / n;
-				Real bn = beta / n;
-				Real r1 = (MML::Real(1.0) + alpha) * (MML::Real(2.78) / (MML::Real(4.0) + n * n) + MML::Real(0.768) * an / n);
-				Real r2 = MML::Real(1.0) + MML::Real(1.48) * an + MML::Real(0.96) * bn + MML::Real(0.452) * an * an + MML::Real(0.83) * an * bn;
-				z = MML::Real(1.0) - r1 / r2;
-			} else if (i == 1) {
-				Real r1 = (MML::Real(4.1) + alpha) / ((MML::Real(1.0) + alpha) * (MML::Real(1.0) + MML::Real(0.156) * alpha));
-				Real r2 = MML::Real(1.0) + MML::Real(0.06) * (n - MML::Real(8.0)) * (MML::Real(1.0) + MML::Real(0.12) * alpha) / n;
-				Real r3 = MML::Real(1.0) + MML::Real(0.012) * beta * (MML::Real(1.0) + MML::Real(0.25) * std::abs(alpha)) / n;
-				z = z - (MML::Real(1.0) - z) * r1 * r2 * r3;
-			} else if (i == 2) {
-				Real r1 = (MML::Real(1.67) + MML::Real(0.28) * alpha) / (MML::Real(1.0) + MML::Real(0.37) * alpha);
-				Real r2 = MML::Real(1.0) + MML::Real(0.22) * (n - MML::Real(8.0)) / n;
-				Real r3 = MML::Real(1.0) + MML::Real(8.0) * beta / ((MML::Real(6.28) + beta) * n * n);
-				z = z - (x[0] - z) * r1 * r2 * r3;
-			} else if (i == n - 2) {
-				Real r1 = (MML::Real(1.0) + MML::Real(0.235) * beta) / (MML::Real(0.766) + MML::Real(0.119) * beta);
-				Real r2 = MML::Real(1.0) / (MML::Real(1.0) + MML::Real(0.639) * (n - MML::Real(4.0)) / (MML::Real(1.0) + MML::Real(0.71) * (n - MML::Real(4.0))));
-				Real r3 = MML::Real(1.0) / (MML::Real(1.0) + MML::Real(20.0) * alpha / ((MML::Real(7.5) + alpha) * n * n));
-				z = z + (z - x[n - 4]) * r1 * r2 * r3;
-			} else if (i == n - 1) {
-				Real r1 = (MML::Real(1.0) + MML::Real(0.37) * beta) / (MML::Real(1.67) + MML::Real(0.28) * beta);
-				Real r2 = MML::Real(1.0) / (MML::Real(1.0) + MML::Real(0.22) * (n - MML::Real(8.0)) / n);
-				Real r3 = MML::Real(1.0) / (MML::Real(1.0) + MML::Real(8.0) * alpha / ((MML::Real(6.28) + alpha) * n * n));
-				z = z + (z - x[n - 3]) * r1 * r2 * r3;
-			} else {
-				z = MML::Real(3.0) * x[i - 1] - MML::Real(3.0) * x[i - 2] + x[i - 3];
+
+		const Real sum = alpha + beta;
+		std::vector<Real> diagonal(x.size()), offDiagonal(x.size());
+		for (size_t k = 0; k < x.size(); k++) {
+			const Real order = static_cast<Real>(k), twice = 2 * order + sum;
+			if (k == 0) {
+				diagonal[k] = (beta - alpha) / (sum + 2);
+				continue;
 			}
-			
-			// Newton-Raphson iteration
-			int its;
-			Real pp, p2;
-			for (its = 0; its < MAXIT; its++)
-			{
-				Real temp = MML::Real(2.0) + alfbet;
-				Real p1 = (alpha - beta + temp * z) / MML::Real(2.0);
-				p2 = 1.0;
-				
-				// Evaluate Jacobi polynomial using recurrence
-				for (int j = 2; j <= n; j++)
-				{
-					Real p3 = p2;
-					p2 = p1;
-					temp = 2 * j + alfbet;
-					Real a = 2 * j * (j + alfbet) * (temp - MML::Real(2.0));
-					Real b = (temp - MML::Real(1.0)) * (alpha * alpha - beta * beta + temp * (temp - MML::Real(2.0)) * z);
-					Real c = MML::Real(2.0) * (j - 1 + alpha) * (j - 1 + beta) * temp;
-					p1 = (b * p2 - c * p3) / a;
-				}
-				
-				// Derivative
-				Real temp2 = 2 * n + alfbet;
-				pp = (n * (alpha - beta - temp2 * z) * p1 + 
-				      MML::Real(2.0) * (n + alpha) * (n + beta) * p2) / (temp2 * (MML::Real(1.0) - z * z));
-				
-				Real z1 = z;
-				z = z1 - p1 / pp;
-				if (std::abs(z - z1) <= EPS) break;
-			}
-			if (its >= MAXIT)
-				throw IntegrationTooManySteps("GaussJacobi: too many iterations", MAXIT);
-			
-			x[i] = z;
-			// Weight formula using gamma functions - computed in log domain to avoid overflow
-			// For extreme parameters (large n, α, β), exp(LGamma(...)) can overflow
-			Real temp = 2 * n + alfbet;
-			Real log_weight = Functions::LGamma(alpha + n) + Functions::LGamma(beta + n) -
-			                  Functions::LGamma(n + MML::Real(1.0)) - Functions::LGamma(n + alfbet + MML::Real(1.0)) +
-			                  alfbet * std::log(MML::Real(2.0));
-			
-			// Check for overflow before calling exp() (exp(709) ≈ 1.7e308, near DBL_MAX)
-			if (log_weight > 700.0) {
-				throw NumericalMethodError("GaussJacobi: weight computation overflow for given parameters (log_weight=" + std::to_string(log_weight) + ")");
-			}
-			w[i] = std::exp(log_weight) * temp / (pp * p2);
+			diagonal[k] = (beta - alpha) * sum / (twice * (twice + 2));
+			// For k = 1 the factors (k + alpha + beta) and (2k + alpha + beta - 1) are equal and may both vanish
+			offDiagonal[k] = 2 / twice * std::sqrt(order * (order + alpha) * (order + beta) / (twice + 1)
+				* (k == 1 ? Real(1) : (order + sum) / (twice - 1)));
 		}
+		const Real logIntegral = (sum + 1) * std::log(Real(2)) + Functions::LGamma(alpha + 1) + Functions::LGamma(beta + 1)
+			- Functions::LGamma(sum + 2);
+		Detail::GaussRuleFromRecurrence(diagonal, offDiagonal, logIntegral, x, w);
+		std::reverse(x.begin(), x.end());
+		std::reverse(w.begin(), w.end());
 	}
 
 	/**

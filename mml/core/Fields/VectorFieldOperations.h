@@ -14,7 +14,9 @@
 
 #include <mml/algorithms/MatrixSingularity.h>
 #include <mml/core/Fields/FieldOperationsCommon.h>
-#include <mml/core/DifferentialGeometry/CoordinateSingularities.h>
+#include <mml/core/Fields/CoordinateSingularities.h>
+
+#include <exception>
 
 namespace MML
 {
@@ -120,7 +122,7 @@ namespace MML
 			for (int i = 0; i < N; i++)
 			{
 				// Standard partial derivative term: ∂Fⁱ/∂xⁱ
-				div += Differential::VectorPartial<N>(vectorField, i, i, pos);
+				div += FieldOperationDetail::VectorPartial<N>(vectorField, i, pos, FieldOperationDetail::FieldAxis::Cartesian<N>(pos, i));
 
 				// Christoffel symbol correction for curved coordinates: Γⁱᵢₖ Fᵏ
 				for (int k = 0; k < N; k++)
@@ -199,12 +201,18 @@ namespace MML
 					}
 				};
 				const Real reference = logVolume(pos);
+				if (config.derivative_order == 0 && config.check_finite)
+					static_cast<void>(sampling(pos));
+				auto volumeRatio = [&](const VectorN<Real, N>& x) {
+					const Real weight = std::exp(logVolume(x) - reference);
+					if (!std::isfinite(weight) || weight == 0)
+						throw NumericalMethodError("DivergenceViaDet: volume ratio underflow or overflow");
+					return weight;
+				};
 				Real div = 0, error = 0;
 				for (int i = 0; i < N; ++i) {
 					ScalarFunctionFromStdFunc<N> weightedComponent([&](const VectorN<Real, N>& x) {
-						const Real weight = std::exp(logVolume(x) - reference);
-						if (!std::isfinite(weight) || weight == 0)
-							throw NumericalMethodError("DivergenceViaDet: volume ratio underflow or overflow");
+						const Real weight = volumeRatio(x);
 						const Real value = weight * sampling(x)[i];
 						if (config.check_finite && !std::isfinite(value))
 							throw NumericalMethodError("DivergenceViaDet: nonfinite volume-weighted field value");
@@ -213,7 +221,29 @@ namespace MML
 					Real componentError = 0;
 					Real* estimate = config.estimate_error ? &componentError : nullptr;
 					switch (config.derivative_order) {
-					case 0:
+					case 0: {
+						// A stencil point where the metric is unusable only shortens the step, unless no step avoids them.
+						std::exception_ptr unusable;
+						const auto derivative = FieldOperationDetail::AdaptivePartial<N>([&](const VectorN<Real, N>& x) {
+							Real weight;
+							try {
+								weight = volumeRatio(x);
+							} catch (const DomainError&) {
+								unusable = std::current_exception();
+								return std::numeric_limits<Real>::quiet_NaN();
+							} catch (const NumericalMethodError&) {
+								unusable = std::current_exception();
+								return std::numeric_limits<Real>::quiet_NaN();
+							}
+							++func_evals;
+							return weight * vectorField(x)[i];
+						}, pos, FieldOperationDetail::FieldAxis::Cartesian<N>(pos, i));
+						if (!std::isfinite(derivative.value[0]) && unusable)
+							std::rethrow_exception(unusable);
+						div += derivative.value[0];
+						componentError = derivative.error[0];
+						break;
+					}
 					case 4:
 						div += Derivation::NDer4Partial(weightedComponent, i, pos, estimate);
 						break;
@@ -282,7 +312,7 @@ namespace MML
 		{
 			Real div = 0.0;
 			for (int i = 0; i < N; i++)
-				div += Differential::VectorPartial<N>(vectorField, i, i, pos);
+				div += FieldOperationDetail::VectorPartial<N>(vectorField, i, pos, FieldOperationDetail::FieldAxis::Cartesian<N>(pos, i));
 
 			return div;
 		}
@@ -331,6 +361,7 @@ namespace MML
 		static Real DivSpher(const IVectorFunction<3>& vectorField, const VectorN<Real, 3>& x,
 		                     SingularityPolicy policy = Singularity::DEFAULT_POLICY)
 		{
+			const auto axes = FieldOperationDetail::FieldAxis::Spherical(x);
 			const Real r = x[0];
 			const Real theta = x[1];
 
@@ -338,7 +369,7 @@ namespace MML
 
 			VectorN<Real, 3> derivs;
 			for (int i = 0; i < 3; i++)
-				derivs[i] = Differential::VectorPartial<3>(vectorField, i, i, x);
+				derivs[i] = FieldOperationDetail::VectorPartial<3>(vectorField, i, x, axes[i]);
 
 			// Calculate inverse factors with singularity handling
 			Real inv_r2 = Singularity::SafeInverseR2(r, policy, "DivSpher 1/r²");
@@ -403,13 +434,14 @@ namespace MML
 		static Real DivCyl(const IVectorFunction<3>& vectorField, const VectorN<Real, 3>& x,
 		                   SingularityPolicy policy = Singularity::DEFAULT_POLICY)
 		{
+			const auto axes = FieldOperationDetail::FieldAxis::Cylindrical(x);
 			const Real r = x[0];
 
 			VectorN<Real, 3> vals = vectorField(x);
 
 			VectorN<Real, 3> derivs;
 			for (int i = 0; i < 3; i++)
-				derivs[i] = Differential::VectorPartial<3>(vectorField, i, i, x);
+				derivs[i] = FieldOperationDetail::VectorPartial<3>(vectorField, i, x, axes[i]);
 
 			// Calculate inverse factor with singularity handling
 			Real inv_r = Singularity::SafeInverseR(r, policy, "DivCyl 1/r");
@@ -481,17 +513,18 @@ namespace MML
 		///   auto curl = CurlCart(G, {1,1,1});  // Returns (0, 0, 0) - irrotational
 		static Vec3Cart CurlCart(const IVectorFunction<3>& vectorField, const VectorN<Real, 3>& pos)
 		{
+			auto axis = [&](int i) { return FieldOperationDetail::FieldAxis::Cartesian<3>(pos, i); };
 			// ∂Fz/∂y and ∂Fy/∂z for x-component of curl
-			Real dzdy = Differential::VectorPartial<3>(vectorField, 2, 1, pos);
-			Real dydz = Differential::VectorPartial<3>(vectorField, 1, 2, pos);
+			Real dzdy = FieldOperationDetail::VectorPartial<3>(vectorField, 2, pos, axis(1));
+			Real dydz = FieldOperationDetail::VectorPartial<3>(vectorField, 1, pos, axis(2));
 
 			// ∂Fx/∂z and ∂Fz/∂x for y-component of curl
-			Real dxdz = Differential::VectorPartial<3>(vectorField, 0, 2, pos);
-			Real dzdx = Differential::VectorPartial<3>(vectorField, 2, 0, pos);
+			Real dxdz = FieldOperationDetail::VectorPartial<3>(vectorField, 0, pos, axis(2));
+			Real dzdx = FieldOperationDetail::VectorPartial<3>(vectorField, 2, pos, axis(0));
 
 			// ∂Fy/∂x and ∂Fx/∂y for z-component of curl
-			Real dydx = Differential::VectorPartial<3>(vectorField, 1, 0, pos);
-			Real dxdy = Differential::VectorPartial<3>(vectorField, 0, 1, pos);
+			Real dydx = FieldOperationDetail::VectorPartial<3>(vectorField, 1, pos, axis(0));
+			Real dxdy = FieldOperationDetail::VectorPartial<3>(vectorField, 0, pos, axis(1));
 
 			Vector3Cartesian curl{ dzdy - dydz, dxdz - dzdx, dydx - dxdy };
 
@@ -540,17 +573,18 @@ namespace MML
 		static Vec3Sph CurlSpher(const IVectorFunction<3>& vectorField, const VectorN<Real, 3>& pos,
 		                         SingularityPolicy policy = Singularity::DEFAULT_POLICY)
 		{
+			const auto axes = FieldOperationDetail::FieldAxis::Spherical(pos);
 			VectorN<Real, 3> vals = vectorField(pos);
 
 			// Partial derivatives of each component
-			Real dphidtheta = Differential::VectorPartial<3>(vectorField, 2, 1, pos); // ∂Fφ/∂θ
-			Real dthetadphi = Differential::VectorPartial<3>(vectorField, 1, 2, pos); // ∂Fθ/∂φ
+			Real dphidtheta = FieldOperationDetail::VectorPartial<3>(vectorField, 2, pos, axes[1]); // ∂Fφ/∂θ
+			Real dthetadphi = FieldOperationDetail::VectorPartial<3>(vectorField, 1, pos, axes[2]); // ∂Fθ/∂φ
 
-			Real drdphi = Differential::VectorPartial<3>(vectorField, 0, 2, pos); // ∂Fᵣ/∂φ
-			Real dphidr = Differential::VectorPartial<3>(vectorField, 2, 0, pos); // ∂Fφ/∂r
+			Real drdphi = FieldOperationDetail::VectorPartial<3>(vectorField, 0, pos, axes[2]); // ∂Fᵣ/∂φ
+			Real dphidr = FieldOperationDetail::VectorPartial<3>(vectorField, 2, pos, axes[0]); // ∂Fφ/∂r
 
-			Real dthetadr = Differential::VectorPartial<3>(vectorField, 1, 0, pos); // ∂Fθ/∂r
-			Real drdtheta = Differential::VectorPartial<3>(vectorField, 0, 1, pos); // ∂Fᵣ/∂θ
+			Real dthetadr = FieldOperationDetail::VectorPartial<3>(vectorField, 1, pos, axes[0]); // ∂Fθ/∂r
+			Real drdtheta = FieldOperationDetail::VectorPartial<3>(vectorField, 0, pos, axes[1]); // ∂Fᵣ/∂θ
 
 			const Real& r = pos[0];
 			const Real& theta = pos[1];
@@ -623,19 +657,20 @@ namespace MML
 		static Vec3Cyl CurlCyl(const IVectorFunction<3>& vectorField, const VectorN<Real, 3>& pos,
 		                       SingularityPolicy policy = Singularity::DEFAULT_POLICY)
 		{
+			const auto axes = FieldOperationDetail::FieldAxis::Cylindrical(pos);
 			const Real r = pos[0];
 
 			VectorN<Real, 3> vals = vectorField(pos);
 
 			// Partial derivatives
-			Real dzdphi = Differential::VectorPartial<3>(vectorField, 2, 1, pos); // ∂Fz/∂φ
-			Real dphidz = Differential::VectorPartial<3>(vectorField, 1, 2, pos); // ∂Fφ/∂z
+			Real dzdphi = FieldOperationDetail::VectorPartial<3>(vectorField, 2, pos, axes[1]); // ∂Fz/∂φ
+			Real dphidz = FieldOperationDetail::VectorPartial<3>(vectorField, 1, pos, axes[2]); // ∂Fφ/∂z
 
-			Real drdz = Differential::VectorPartial<3>(vectorField, 0, 2, pos); // ∂Fᵣ/∂z
-			Real dzdr = Differential::VectorPartial<3>(vectorField, 2, 0, pos); // ∂Fz/∂r
+			Real drdz = FieldOperationDetail::VectorPartial<3>(vectorField, 0, pos, axes[2]); // ∂Fᵣ/∂z
+			Real dzdr = FieldOperationDetail::VectorPartial<3>(vectorField, 2, pos, axes[0]); // ∂Fz/∂r
 
-			Real dphidr = Differential::VectorPartial<3>(vectorField, 1, 0, pos); // ∂Fφ/∂r
-			Real drdphi = Differential::VectorPartial<3>(vectorField, 0, 1, pos); // ∂Fᵣ/∂φ
+			Real dphidr = FieldOperationDetail::VectorPartial<3>(vectorField, 1, pos, axes[0]); // ∂Fφ/∂r
+			Real drdphi = FieldOperationDetail::VectorPartial<3>(vectorField, 0, pos, axes[1]); // ∂Fᵣ/∂φ
 
 			// Calculate inverse factor with singularity handling
 			Real inv_r = Singularity::SafeInverseR(r, policy, "CurlCyl 1/r");

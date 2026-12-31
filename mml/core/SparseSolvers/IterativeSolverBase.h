@@ -35,7 +35,7 @@ using namespace ::MML::SparseMatrix;
 template<MMLReal T>
 struct SolverConfig {
     T tolerance = PrecisionValues<T>::IterativeSolverTolerance;   // Relative residual tolerance
-    T absTolerance = PrecisionValues<T>::RoundoffZeroThreshold;  // Absolute residual floor (roundoff at unit scale)
+    T absTolerance = T(0);                  // Absolute residual floor in the units of b; 0 keeps the test independent of the units
     int maxIterations = 1000;               // Maximum iterations
     bool verbose = false;                   // Print progress
     bool validateSPD = false;               // Validate CG matrix with a diagnostic Cholesky factorization

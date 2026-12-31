@@ -875,4 +875,110 @@ namespace MML::Tests::Core::ComplexAnalysisTests
 		REQUIRE(n == 0);
 	}
 
+	/*********************************************************************/
+	/*****         Results do not depend on the units                *****/
+	/*********************************************************************/
+
+	TEST_CASE("Zero and pole counts are right on circles of every size", "[complex][units]")
+	{
+		// The derivative step used to be about 0.001 on every circle. On a small one it jumped over
+		// everything inside, and the count was certified as 0.
+		for (Real unit : {Real(1e-9), Real(1e-6), Real(1e-3), Real(1), Real(1e6)}) {
+			CAPTURE(unit);
+			const ComplexAnalysis::CircleContour circle(Complex(0, 0), unit);
+			ComplexFunctionFromStdFunc rational([=](Complex z) {
+				const Complex w = z / unit;
+				return (w - Real(0.5)) / (w * (w - Complex(0, Real(0.3))));
+			});
+			CHECK(ComplexAnalysis::ArgumentPrinciple(rational, circle) == -1);
+			ComplexFunctionFromStdFunc polynomial([=](Complex z) {
+				const Complex w = z / unit;
+				return (w - Real(0.5)) * (w - Complex(0, Real(0.3))) * (w - Real(4));
+			});
+			CHECK(ComplexAnalysis::CountZeros(polynomial, circle) == 2);
+			const Complex center(3 * unit, -unit);
+			ComplexFunctionFromStdFunc shifted([=](Complex z) { return rational(z - center); });
+			CHECK(ComplexAnalysis::ArgumentPrinciple(shifted, ComplexAnalysis::CircleContour(center, unit)) == -1);
+		}
+	}
+
+	TEST_CASE("A count on a circle that is too small for its center is not certified", "[complex][units]")
+	{
+		const Complex center(1, 0);
+		const Real radius = 64 * Precision::Eps;
+		ComplexFunctionFromStdFunc pole([=](Complex z) { return Real(1) / (z - center); });
+		ComplexAnalysis::ContourIntegrationConfig config;
+		config.tolerance = Precision::ComplexAnalysisCountTolerance;
+		config.exception_policy = EvaluationExceptionPolicy::ConvertToStatus;
+		const auto count = ComplexAnalysis::ArgumentPrincipleDetailed(pole, ComplexAnalysis::CircleContour(center, radius), config);
+		CHECK((!count.integer_certified || count.integer_value == -1));
+	}
+
+	TEST_CASE("Default tolerances of residues and counts are reachable for every Real", "[complex][units]")
+	{
+		ComplexFunctionFromStdFunc pole([](Complex z) { return Real(1) / (z * (z + Real(1))); });
+		CHECK(std::abs(ComplexAnalysis::Residue(pole, Complex(0, 0)) - Complex(1, 0)) < TOL(1e-10, 1e-5));
+		ComplexFunctionFromStdFunc square([](Complex z) { return z * z - Real(1); });
+		CHECK(ComplexAnalysis::CountZeros(square, ComplexAnalysis::CircleContour(Complex(0, 0), 2)) == 2);
+	}
+
+	TEST_CASE("The default step of ResidueSimplePole follows the position of the pole", "[complex][units]")
+	{
+		for (Real distance : {Real(1), Real(1e3), Real(1e6), Real(1e12)}) {
+			CAPTURE(distance);
+			const Complex pole(0, distance);
+			ComplexFunctionFromStdFunc f([=](Complex z) { return Real(2) / (z - pole) + Real(1) / (z + pole); });
+			CHECK(std::abs(ComplexAnalysis::ResidueSimplePole(f, pole) - Complex(2, 0)) < TOL(1e-7, 1e-2));
+			CHECK(ComplexAnalysis::ResidueSimplePoleDetailed(f, pole).status == AlgorithmStatus::Completed);
+		}
+	}
+
+	TEST_CASE("Complex root finders do not depend on the size of the function", "[complex][rootfinding][units]")
+	{
+		const Complex root(0, std::sqrt(Real(2)));
+		const Real residual = TOL(1e-10, 1e-5);
+		for (Real size : {Real(1e-12), Real(1e-9), Real(1), Real(1e9)}) {
+			CAPTURE(size);
+			ComplexFunctionFromStdFunc f([=](Complex z) { return size * (z * z + Real(2)); });
+			const Complex start(Real(0.3), Real(1.2));
+			const auto newton = RootFinding::FindRootNewtonComplex(f, start, residual * size);
+			REQUIRE(newton.converged);
+			CHECK(std::abs(newton.root - root) < 4 * residual);
+			const auto muller = RootFinding::FindRootMuller(f, start, residual * size);
+			REQUIRE(muller.converged);
+			CHECK(std::abs(muller.root - root) < 4 * residual);
+		}
+	}
+
+	TEST_CASE("Complex root finders work far from the origin and close to it", "[complex][rootfinding][units]")
+	{
+		const Real residual = TOL(1e-10, 1e-5);
+		for (Real unit : {Real(1e-12), Real(1e-6), Real(1), Real(1e6), Real(1e12)}) {
+			CAPTURE(unit);
+			ComplexFunctionFromStdFunc f([=](Complex z) { const Complex w = z / unit; return w * w + Real(2); });
+			const Complex start(Real(0.3) * unit, Real(1.2) * unit);
+			const auto newton = RootFinding::FindRootNewtonComplex(f, start, residual);
+			REQUIRE(newton.converged);
+			CHECK(std::abs(newton.root / unit - Complex(0, std::sqrt(Real(2)))) < 4 * residual);
+			const auto muller = RootFinding::FindRootMuller(f, start, residual);	// may find either root
+			REQUIRE(muller.converged);
+			CHECK(std::abs(std::abs(muller.root / unit) - std::sqrt(Real(2))) < 4 * residual);
+		}
+		// Starting points 0.5 apart are one and the same number here.
+		const Real far = 1 / (Precision::Eps * Precision::Eps);
+		ComplexFunctionFromStdFunc linear([=](Complex z) { return z / far - Real(2); });
+		CHECK(RootFinding::FindRootMuller(linear, Complex(far, 0), residual).converged);
+	}
+
+	TEST_CASE("ComplexStep2 returns the second derivative with its default step", "[complex][derivation][units]")
+	{
+		// The old default step was so small that every result was 0.
+		for (Real x : {Real(-2), Real(0.5), Real(1), Real(3)}) {
+			CAPTURE(x);
+			CHECK_THAT(Derivation::ComplexStep2([](Complex z) { return z * z * z; }, x), WithinRel(6 * x, TOL(1e-10, 1e-3)));
+			CHECK_THAT(Derivation::ComplexStep2([](Complex z) { return std::exp(z); }, x), WithinRel(std::exp(x), TOL(1e-9, 1e-3)));
+			CHECK_THAT(Derivation::ComplexStep2([](Complex z) { return std::sin(z); }, x), WithinAbs(-std::sin(x), TOL(1e-10, 1e-3)));
+		}
+		CHECK_THAT(Derivation::ComplexStep2([](Complex z) { return z * z * z; }, Real(1000)), WithinRel(Real(6000), TOL(1e-9, 1e-3)));
+	}
 } // namespace MML::Tests::Core::ComplexAnalysisTests

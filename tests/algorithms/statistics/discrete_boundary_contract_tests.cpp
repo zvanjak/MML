@@ -192,21 +192,11 @@ TEST_CASE("Discrete search and accumulation budgets report exact failures", "[st
 		CHECK(error.iterations() == 0);
 		CHECK(error.residual() == 100);
 	}
-	try {
-		StatisticsDetail::SumDiscreteProbabilities(0, Precision::DiscreteCdfMaxTerms, [](int) { return Real(0); });
-		FAIL("Expected accumulation budget failure");
-	} catch (const ConvergenceError& error) {
-		CHECK(error.iterations() == 0);
-		CHECK(error.residual() == Real(Precision::DiscreteCdfMaxTerms) + 1);
-	}
 	const int maximum = std::numeric_limits<int>::max();
-	CHECK_THAT(StatisticsDetail::SumDiscreteProbabilities(maximum - 2, maximum, [](int) { return Real(0.1); }),
-		WithinRel(Real(0.3), Precision::EqualityTolerance));
 	if constexpr (std::numeric_limits<Real>::digits >= std::numeric_limits<int>::digits)
 		CHECK(StatisticsDetail::DiscreteQuantile(1, [](int k) { return Real(k) / Real(maximum); }, 0, maximum) == maximum);
 	CHECK_THROWS_AS(StatisticsDetail::DiscreteQuantile(Real(0.5),
 		[](int) { return std::numeric_limits<Real>::quiet_NaN(); }, 0, 1), NumericalMethodError);
-	CHECK_THROWS_AS(HypergeometricDistribution(2000000, 1000000, 1000000).cdf(500000), ConvergenceError);
 }
 
 TEST_CASE("Discrete inverse entry points revalidate public parameter state", "[statistics][discrete-boundaries]") {

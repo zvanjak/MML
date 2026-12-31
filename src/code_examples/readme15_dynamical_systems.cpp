@@ -96,7 +96,7 @@ void Readme_DynamicalSystems()
               << lyapResult.exponents[1] << ", "
               << lyapResult.exponents[2] << "]" << std::endl;
     std::cout << "Maximum exponent: " << lyapResult.maxExponent;
-    if (lyapResult.maxExponent > 0)
+    if (lyapResult.isChaotic)
         std::cout << " (POSITIVE -> CHAOS!)";
     std::cout << std::endl;
     std::cout << "Sum of exponents: " << lyapResult.sum << " (negative for dissipative)" << std::endl;
@@ -124,22 +124,22 @@ void Readme_DynamicalSystems()
     std::cout << "----------------|--------------|---------------|----------" << std::endl;
     std::cout << "Lorenz          | " << std::setw(12) << lyapResult.maxExponent 
               << " | " << std::setw(13) << lyapResult.kaplanYorkeDimension 
-              << " | " << (lyapResult.maxExponent > 0.01 ? "YES" : "no") << std::endl;
+              << " | " << (lyapResult.isChaotic ? "YES" : "no") << std::endl;
     std::cout << "Rossler         | " << std::setw(12) << rosslerLyap.maxExponent 
               << " | " << std::setw(13) << rosslerLyap.kaplanYorkeDimension 
-              << " | " << (rosslerLyap.maxExponent > 0.01 ? "YES" : "no") << std::endl;
+              << " | " << (rosslerLyap.isChaotic ? "YES" : "no") << std::endl;
     std::cout << "Van der Pol     | " << std::setw(12) << vdpLyap.maxExponent 
               << " | " << std::setw(13) << vdpLyap.kaplanYorkeDimension 
-              << " | " << (vdpLyap.maxExponent > 0.01 ? "YES" : "no") << " (limit cycle)" << std::endl;
+              << " | " << (vdpLyap.isChaotic ? "YES" : "no") << " (limit cycle)" << std::endl;
 
     //=========================================================================
     // 5. DOUBLE PENDULUM - MECHANICAL CHAOS
     //=========================================================================
     std::cout << "\n=== Double Pendulum - Mechanical Chaos ===" << std::endl;
     
-    DoublePendulumSystem pendulum(1.0, 1.0, 9.81);  // m=1, L=1, g=9.81
+    DoublePendulumSystem pendulum(1.0, 1.0, 1.0, 1.0, 9.81);  // m1, m2, L1, L2, g
     
-    Vector<Real> ic = pendulum.getDefaultInitialCondition();
+    Vector<Real> ic{2.0, 2.0, 0.0, 0.0};  // Large angles; small ones give a regular swing
     std::cout << "Initial: theta1=" << std::setprecision(3) << ic[0] 
               << ", theta2=" << ic[1] << " rad" << std::endl;
     
@@ -155,7 +155,7 @@ void Readme_DynamicalSystems()
     // 6. BIFURCATION ANALYSIS - ROUTE TO CHAOS
     //=========================================================================
     std::cout << "\n=== Bifurcation Analysis ===" << std::endl;
-    std::cout << "Sweeping Lorenz rho parameter from 20 to 30...\n" << std::endl;
+    std::cout << "Sweeping Lorenz rho parameter from 10 to 30...\n" << std::endl;
     
     LorenzSystem lorenzSweep;
     Vector<Real> sweepIC{1.0, 1.0, 1.0};
@@ -164,11 +164,11 @@ void Readme_DynamicalSystems()
     auto bifurcation = BifurcationAnalyzer::Sweep(
         lorenzSweep,
         1,              // Parameter index (rho)
-        20.0, 30.0,     // Parameter range
-        6,              // Number of parameter values
+        10.0, 30.0,     // Parameter range
+        5,              // Number of parameter values
         sweepIC,
         2,              // Record z-component maxima
-        50.0,           // Transient time
+        100.0,          // Transient time
         20.0,           // Recording time
         0.01            // Step size
     );
@@ -178,7 +178,9 @@ void Readme_DynamicalSystems()
         std::cout << "  rho = " << std::setprecision(1) << std::fixed 
                   << bifurcation.parameterValues[i] << ": ";
         const auto& maxima = bifurcation.attractorValues[i];
-        if (maxima.size() <= 2)
+        if (maxima.size() == 1)
+            std::cout << "at rest";
+        else if (maxima.size() <= 2)
             std::cout << "periodic (limit cycle)";
         else if (maxima.size() <= 4)
             std::cout << "period-doubled";

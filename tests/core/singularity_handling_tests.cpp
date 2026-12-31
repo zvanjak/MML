@@ -18,7 +18,7 @@
 #include <string>
 
 #include <mml/MMLSingularityHandling.h>
-#include <mml/core/DifferentialGeometry/CoordinateSingularities.h>
+#include <mml/core/Fields/CoordinateSingularities.h>
 
 using namespace MML;
 using namespace MML::Singularity;
@@ -395,9 +395,10 @@ TEST_CASE("SafeInverseR2 - At singularity with policies", "[Singularity][SafeAri
 }
 
 TEST_CASE("SafeInverseR2 - Near-zero r triggers singularity", "[Singularity][SafeArithmetic]") {
-    // r² will be even smaller, so near-zero r triggers singularity
-    // For long double, DEFAULT_SINGULARITY_TOL = 1e-15, so r must be small enough that r² < 1e-15
-    REQUIRE_THROWS_AS(SafeInverseR2(TOL3(1e-7, 1e-7, 1e-8), SingularityPolicy::Throw), DomainError);
+    // r itself is compared with the tolerance, not r²
+    const Real tol = DEFAULT_SINGULARITY_TOL;
+    REQUIRE_THROWS_AS(SafeInverseR2(tol / 10, SingularityPolicy::Throw), DomainError);
+    REQUIRE(SafeInverseR2(tol * 10, SingularityPolicy::Throw) == Catch::Approx(1 / (tol * tol * 100)));
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -58,7 +58,7 @@ void Docs_Demo_BulirschStoerExtrapolation()
 	std::cout << state[0] << ' ' << stepper.order() << '\n';
 
 	const Real expected = Real(10129) / 6144;
-	if (!result.accepted || result.funcEvals != 8 || stepper.order() != 18 ||
+	if (!result.accepted || result.funcEvals != 7 || stepper.order() != 18 ||
 		!IsWithinAbs(state[0], expected, Precision::RoundoffZeroThreshold))
 		throw NumericalMethodError("Bulirsch-Stoer documentation example failed");
 
@@ -66,7 +66,7 @@ void Docs_Demo_BulirschStoerExtrapolation()
 	state[0] = derivative[0] = 1;
 	const auto alternateResult = alternate.doStep(0, state, derivative, Real(0.5), 1);
 	std::cout << state[0] << ' ' << alternate.order() << '\n';
-	if (!alternateResult.accepted || alternateResult.funcEvals != 8 || alternate.order() != 18 ||
+	if (!alternateResult.accepted || alternateResult.funcEvals != 7 || alternate.order() != 18 ||
 		!IsWithinAbs(state[0], expected, Precision::RoundoffZeroThreshold))
 		throw NumericalMethodError("Alternate Bulirsch-Stoer documentation example failed");
 }

@@ -23,6 +23,9 @@
 #include <mml/base/ODESystem.h>
 #include <mml/base/ODESystemSolution.h>
 
+#include <utility>
+#include <vector>
+
 namespace MML {
 	/// @brief Fixed-step ODE system solver
 	///
@@ -51,6 +54,8 @@ namespace MML {
 		/// @param numSteps Number of steps to take
 		/// @return ODESystemSolution with numSteps+1 values
 		ODESystemSolution integrate(const Vector<Real>& initCond, Real t1, Real t2, int numSteps) {
+			if (numSteps <= 0)
+				throw ODESolverError("ODESystemFixedStepSolver: number of steps must be positive");
 			int dim = _odeSys.getDim();
 
 			ODESystemSolution sol(t1, t2, dim, numSteps);
@@ -61,11 +66,12 @@ namespace MML {
 			Real t = t1;
 			Real h = (t2 - t1) / numSteps;
 
+			std::vector<Vector<Real>> workspace; // reused by every step
 			for (int k = 1; k <= numSteps; k++) {
 				_odeSys.derivs(t, x, dxdt);
-				_stepCalc.calcStep(_odeSys, t, x, dxdt, h, x_out, x_err);
-				t += h;
-				x = x_out;
+				_stepCalc.calcStepWithWorkspace(_odeSys, t, x, dxdt, h, x_out, x_err, workspace);
+				t = k == numSteps ? t2 : t1 + k * h; // t += h would add up rounding errors
+				std::swap(x, x_out);
 				sol.fillValues(k, t, x);
 			}
 

@@ -552,15 +552,17 @@ std::cout << "Converged: " << (result.converged ? "yes" : "no") << std::endl;
 ### Error Estimate Interpretation
 
 The `error_estimate` field contains:
-- **Adaptive methods (Trap/Simpson/Romberg):** |Iₖ - Iₖ₋₁| (last improvement)
+- **Trapezoidal and Simpson:** |Iₖ - Iₖ₋₁| (last improvement)
+- **Romberg:** the larger of the last extrapolation correction and |Iₖ - Iₖ₋₁|
 - **Gauss10 and other fixed rules:** `NoEstimate` (NaN) — no criterion is checked, `converged` is `false`
 
 **Convergence criterion:**
 ```
-error_estimate < ε · |value|
+error_estimate ≤ ε · ∫|f|
 ```
 
-or both current and previous estimates are zero.
+The integral of |f| is estimated from the same samples and reported as `absolute_integral`.
+It makes integrals that are zero by symmetry, such as ∫sin(x) over [-1, 1], converge.
 
 ---
 
@@ -719,10 +721,10 @@ std::cout << "Error: " << abs(work.value - analytical_work) << " J" << std::endl
 **All adaptive methods** stop when:
 
 ```
-|I_current - I_previous| < ε · |I_current|
+error estimate ≤ ε · ∫|f|
 ```
 
-or when both estimates are zero.
+with the error estimates below. The same rule holds for 2D, 3D and improper integrals.
 
 **Maximum iterations:**
 - Trapezoidal: `Defaults::TrapezoidIntegrationMaxSteps` (typically 20)
@@ -740,7 +742,7 @@ or when both estimates are zero.
 |--------|----------------|-------------|
 | **Trapezoidal** | \|Iₖ - Iₖ₋₁\| | Good for smooth f(x) |
 | **Simpson** | \|Sₖ - Sₖ₋₁\| | Very good for smooth f(x) |
-| **Romberg** | \|Rₖⱼ - Rₖ₋₁,ⱼ\| | Excellent for analytic f(x) |
+| **Romberg** | max(last correction, \|Rₖ - Rₖ₋₁\|) | Excellent for analytic f(x), safe for √x and similar |
 | **Gauss10** | None | N/A (no error estimate) |
 
 **Actual vs Estimated Error:**

@@ -197,13 +197,13 @@ namespace MML::AD
                 case ADOp::ASIN:
                 {
                     const Real a = entries_[entry.arg1].value;
-                    entries_[entry.arg1].adjoint += adj / std::sqrt(MML::Real(1.0) - a * a);
+                    entries_[entry.arg1].adjoint += adj / std::sqrt((MML::Real(1.0) - a) * (MML::Real(1.0) + a));
                     break;
                 }
                 case ADOp::ACOS:
                 {
                     const Real a = entries_[entry.arg1].value;
-                    entries_[entry.arg1].adjoint -= adj / std::sqrt(MML::Real(1.0) - a * a);
+                    entries_[entry.arg1].adjoint -= adj / std::sqrt((MML::Real(1.0) - a) * (MML::Real(1.0) + a));
                     break;
                 }
                 case ADOp::ATAN:
@@ -220,8 +220,10 @@ namespace MML::AD
                     break;
                 case ADOp::TANH:
                 {
-                    const Real th = std::tanh(entries_[entry.arg1].value);
-                    entries_[entry.arg1].adjoint += adj * (MML::Real(1.0) - th * th);
+                    // sech(a) from exp(-|a|): 1 - tanh²(a) cancels for large |a|
+                    const Real e = std::exp(-std::abs(entries_[entry.arg1].value));
+                    const Real sech = MML::Real(2.0) * e / (MML::Real(1.0) + e * e);
+                    entries_[entry.arg1].adjoint += adj * sech * sech;
                     break;
                 }
                 case ADOp::EXP:

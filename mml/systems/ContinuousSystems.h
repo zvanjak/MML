@@ -17,6 +17,7 @@
 #include <mml/base/Matrix/Matrix.h>
 #include <mml/systems/DynamicalSystem/DynamicalSystemBase.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace MML::Systems 
@@ -121,6 +122,10 @@ namespace MML::Systems
 			J(2, 1) = 0;
 			J(2, 2) = y[0] - c;
 		}
+
+		bool hasAnalyticalJacobian() const override { return true; }
+		/// @brief Whether volumes shrink on average: the divergence is a + x - c, and x averages about 0
+		bool isDissipative() const override { return _params[2] > _params[0]; }
 	};
 
 	//=============================================================================
@@ -157,6 +162,12 @@ namespace MML::Systems
 			J(1, 0) = -2 * mu * y[0] * y[1] - 1;
 			J(1, 1) = mu * (1 - y[0] * y[0]);
 		}
+
+		bool hasAnalyticalJacobian() const override { return true; }
+		/// @brief Volumes shrink on the limit cycle for μ > 0, though not everywhere
+		bool isDissipative() const override { return _params[0] > 0; }
+		/// @brief A state close to the limit cycle; the origin is a fixed point
+		Vector<Real> getDefaultInitialCondition() const override { return Vector<Real>{Real(2), Real(0)}; }
 	};
 
 	//=============================================================================
@@ -208,7 +219,9 @@ namespace MML::Systems
 		}
 
 		bool hasAnalyticalJacobian() const override { return true; }
-		bool isAutonomous() const override { return false; }  // Has periodic forcing
+		/// @brief The forcing phase θ is part of the state, so this 3D system is autonomous
+		bool isAutonomous() const override { return true; }
+		bool isDissipative() const override { return _params[0] > 0; }
 	};
 
 	//=============================================================================
@@ -273,6 +286,12 @@ namespace MML::Systems
 			J(2, 1) = -beta;
 			J(2, 2) = 0;
 		}
+
+		bool hasAnalyticalJacobian() const override { return true; }
+		/// @brief Whether volumes shrink for |x| > 1; near the origin they may grow
+		bool isDissipative() const override { return _params[0] * (1 + _params[3]) + 1 > 0; }
+		/// @brief A state that leads to the attractor; the origin is a fixed point
+		Vector<Real> getDefaultInitialCondition() const override { return Vector<Real>{Real(0.7), Real(0), Real(0)}; }
 	};
 
 	//=============================================================================
@@ -320,8 +339,10 @@ namespace MML::Systems
 		bool isHamiltonian() const override { return true; }
 		bool isDissipative() const override { return false; }
 		
-		Vector<Real> getDefaultInitialCondition() const override { 
-			return Vector<Real>({MML::Real(0.3), MML::Real(0.0), MML::Real(0.2), MML::Real(0.0)}); // x=0.3, y=0, px=0.2, py=0
+		/// @brief A state (3s, 0, 2s, 0) with the energy E; the state at rest for E <= 0
+		Vector<Real> getDefaultInitialCondition() const override {
+			const Real s = std::sqrt(2 * std::max(_params[0], Real(0)) / 13);
+			return Vector<Real>{3 * s, Real(0), 2 * s, Real(0)};
 		}
 
 		int getNumInvariants() const override { return 1; }
@@ -397,24 +418,41 @@ namespace MML::Systems
 			dydt[3] = n2 / d2;
 		}
 
-		void jacobian(Real /*t*/, const Vector<Real>& y, Matrix<Real>& J) const override {
+		void jacobian(Real t, const Vector<Real>& y, Matrix<Real>& J) const override {
+			const Real m1 = _params[0], m2 = _params[1];
+			const Real L1 = _params[2], L2 = _params[3];
+			const Real g = _params[4];
+			const Real M = m1 + m2;
+			const Real w1 = y[2], w2 = y[3];
+			const Real c = std::cos(y[0] - y[1]), s = std::sin(y[0] - y[1]);
+			const Real sin1 = std::sin(y[0]), cos1 = std::cos(y[0]);
+			const Real sin2 = std::sin(y[1]), cos2 = std::cos(y[1]);
+			const Real d1 = L1 * (m1 + m2 * s * s);
+			const Real d2 = L2 * (m1 + m2 * s * s);
+			Vector<Real> f(4);
+			derivs(t, y, f);
+
+			// Derivatives of the numerators n1, n2 in derivs by θ1 - θ2, less those of the denominators
+			const Real slope1 = -m2 * L1 * w1 * w1 * (c * c - s * s) - m2 * g * sin2 * s - m2 * L2 * w2 * w2 * c
+				- f[2] * L1 * 2 * m2 * s * c;
+			const Real slope2 = m2 * L2 * w2 * w2 * (c * c - s * s) + M * (L1 * w1 * w1 * c - g * sin1 * s)
+				- f[3] * L2 * 2 * m2 * s * c;
+
 			J.resize(4, 4);
-			// Numerical approximation for simplicity (analytical is very complex)
-			Real eps = Precision::LooseTolerance;
-			Vector<Real> f0(4), f1(4);
-			Vector<Real> yp = y;
-
-			derivs(0, y, f0);
-
-			for (int j = 0; j < 4; ++j) {
-				yp = y;
-				yp[j] += eps;
-				derivs(0, yp, f1);
-				for (int i = 0; i < 4; ++i)
-					J(i, j) = (f1[i] - f0[i]) / eps;
-			}
+			for (int i = 0; i < 2; ++i)
+				for (int j = 0; j < 4; ++j)
+					J(i, j) = (j == i + 2) ? Real(1) : Real(0);
+			J(2, 0) = (slope1 - M * g * cos1) / d1;
+			J(2, 1) = (m2 * g * cos2 * c - slope1) / d1;
+			J(2, 2) = -2 * m2 * L1 * w1 * s * c / d1;
+			J(2, 3) = -2 * m2 * L2 * w2 * s / d1;
+			J(3, 0) = (slope2 + M * g * cos1 * c) / d2;
+			J(3, 1) = (-M * g * cos2 - slope2) / d2;
+			J(3, 2) = 2 * M * L1 * w1 * s / d2;
+			J(3, 3) = 2 * m2 * L2 * w2 * s * c / d2;
 		}
 
+		bool hasAnalyticalJacobian() const override { return true; }
 		bool isDissipative() const override { return false; }  // Conservative
 		
 		Vector<Real> getDefaultInitialCondition() const override { 

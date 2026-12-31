@@ -142,9 +142,19 @@ namespace MML {
 
 				switch (type) {
 					case ColumnType::REAL: {
-						std::ostringstream oss;
-						oss << std::setprecision(6) << realData[index];
-						return oss.str();
+						// Six digits when they are enough, otherwise as many as the value needs:
+						// FilterRows() decides by this text.
+						std::string text;
+						for (int digits = 6; digits <= std::numeric_limits<Real>::max_digits10; ++digits) {
+							std::ostringstream oss;
+							TextIO::ApplyClassicFormat(oss, digits);
+							oss << realData[index];
+							text = oss.str();
+							Real value = 0;
+							if (TextIO::ParseReal(text, value) && value == realData[index])
+								break;
+						}
+						return text;
 					}
 					case ColumnType::INT:
 						return std::to_string(intData[index]);

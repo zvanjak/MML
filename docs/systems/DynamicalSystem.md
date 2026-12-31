@@ -249,7 +249,7 @@ std::cout << "Positive-growth heuristic: " << result.isChaotic << "\n";
 | `exponents`, `maxExponent` | Sorted finite-time spectrum and its largest entry |
 | `sum` | Sum of the estimated exponents |
 | `kaplanYorkeDimension` | Kaplan–Yorke estimate derived from that spectrum |
-| `isChaotic` | Largest exponent exceeds `Precision::LyapunovChaosThreshold`; not a proof of chaos |
+| `isChaotic` | Largest exponent exceeds `Precision::LyapunovChaosThreshold`, and some deviation still grows by more than `Precision::LyapunovChaosMinGrowth` (100) in the second half of the run; not a proof of chaos |
 | `numOrthonormalizations` | Actual accepted QR blocks, including internal subdivisions |
 | `totalTime` | Physical time covered |
 | `function_evaluations` | Direct trajectory RHS calls, including rejected QR trials; excludes calls internal to supplied/default Jacobians |
@@ -258,6 +258,10 @@ std::cout << "Positive-growth heuristic: " << result.isChaotic << "\n";
 **Interpretation:**
 
 - Positive rates indicate measured tangent expansion, not necessarily a chaotic attractor.
+- Regular motion also gives a positive estimate: neighbouring solutions of a pendulum drift apart like `t`,
+  which gives `ln(t)/t`. `isChaotic` tells it from exponential growth by the second half of the run, where
+  such a deviation only doubles. A run too short for a growth of 100 in that half (`totalTime` below about
+  `9.2/λ`) reports false. Runs no longer than one requested QR interval use the threshold alone.
 - Near-zero rates alone do not distinguish periodic, quasi-periodic or neutral dynamics.
 - Negative rates indicate measured contraction, not a global stability proof.
 - A negative sum indicates average local volume contraction along the measured trajectory.
@@ -272,18 +276,18 @@ system. Counts refer only to returned local numerical linearizations; neutral
 and unclassified points are not relabeled as unstable. Finding no point does
 not prove that no equilibrium exists.
 
-Legacy fields and quick-query numerical behavior are unchanged:
+The indicators mean:
 
-| Indicator | Existing numerical meaning | Not established |
+| Indicator | Numerical meaning | Not established |
 |-----------|----------------------------|-----------------|
-| `isChaotic` / `IsChaotic` | Largest estimated exponent exceeds `Precision::LyapunovChaosThreshold` | Chaos or a bounded chaotic attractor |
+| `isChaotic` / `IsChaotic` | Largest estimated exponent exceeds `Precision::LyapunovChaosThreshold` and the growth continues in the second half of the run | Chaos or a bounded chaotic attractor |
 | `isDissipative` / `IsDissipative` | Estimated sum is below `-Precision::LooseTolerance` | Global volume contraction or boundedness |
 | `isConservative` | Absolute estimated sum is below `Precision::CoarseTolerance` | Hamiltonian structure or exact volume preservation |
 | `kaplanYorkeDimension` / `GetFractalDimension` | Spectrum-based Kaplan-Yorke estimate | A measured fractal dimension; invariant-set and asymptotic-spectrum assumptions are not verified |
-| `lyapunovTime` / `GetLyapunovTime` | Reciprocal largest exponent above the growth threshold; otherwise infinity | A certified predictability horizon or infinite predictability |
+| `lyapunovTime` / `GetLyapunovTime` | Reciprocal largest exponent if `isChaotic`; otherwise infinity | A certified predictability horizon or infinite predictability |
 
 The two sum indicators use independent tolerances and can both be true.
-Below-threshold positive growth is not relabeled as a nonpositive exponent or
+Positive growth that is not reported as chaotic is not relabeled as a nonpositive exponent or
 regular dynamics. No boundedness or convergence conclusion follows from these
 indicators. For example, `x' = 1` has a zero exponent but unbounded motion, and
 `x' = x, y' = -2*y` has a negative sum yet unbounded expanding trajectories.
@@ -382,9 +386,12 @@ The examples in this section and the tent-map example below run with
 ## Bifurcation Analysis
 
 The continuous engine accepts an `IDynamicalSystem`, **not** an `IDiscreteMap`.
-It records sampled local maxima of one state component after each transient.
-Durations are physical times and the last argument is the initial adaptive step
-and output sampling cadence, not a requested number of steps. Short runs illustrate
+It records the local maxima of one state component after each transient. They are
+located where the derivative of the component goes from positive to negative, so
+they do not depend on the step. A state at rest (range of the component within
+`Precision::BifurcationRestTolerance`) gives its single value.
+Durations are physical times and the last argument is the initial adaptive step,
+not a requested number of steps. Short runs illustrate
 the API, not convergence to an attractor or detection of every bifurcation.
 
 ### Discrete parameter samples
@@ -608,6 +615,9 @@ logistic.setParam(0, 4);
 std::cout << "Analytical rate at r=4: " << logistic.analyticalLyapunov() << "\n";
 ```
 
+`analyticalLyapunov()` also covers `-1 <= r <= 1 + sqrt(6)`, where the attractor is a
+fixed point or a cycle of two points. For other `r` no formula is known and it is NaN.
+
 `Compute` takes measurement and discarded-transient **iteration counts**, unlike
 the continuous engine's physical times. The analytic `log(2)` at `r = 4` is a
 typical invariant-measure result, not the exponent of every initial condition.
@@ -655,7 +665,7 @@ Vector<Real> x({0.3});
 for (int iteration = 0; iteration < 100; ++iteration)
     x = tent.iterate(x);
 
-// Constant tangent-magnitude rate at mu = 2, with the implementation's kink convention.
+// The slope is mu or -mu everywhere, so the rate is ln|mu|.
 std::cout << "Analytical λ: " << tent.analyticalLyapunov() << "\n";  // log(2) ≈ 0.693
 
 // Compare with numerical
@@ -665,11 +675,10 @@ std::cout << "Numerical λ: " << lyap.maxExponent << "\n";
 
 ## Built-in Continuous Systems
 
-Use explicit initial states when the experiment requires them; several models inherit
-the zero default. Model property flags are declarations, not recomputed certificates
-for every accepted parameter choice. Rossler, Van der Pol and Chua currently supply
-Jacobian overrides without advertising `hasAnalyticalJacobian() == true`; this page
-does not change those existing capability flags.
+Use explicit initial states when the experiment requires them; Rossler and Duffing inherit
+the zero default, which is not an equilibrium there. All built-in models have exact
+Jacobians. `isDissipative()` follows the current parameters and describes the attractor:
+volumes may still grow in some places, such as near the origin of Van der Pol.
 
 ### Lorenz System
 
@@ -711,8 +720,7 @@ vdp.setParam(0, 5);
 std::cout << "Van der Pol trajectory points: " << points.size() << "\n";
 ```
 
-Supply the nonzero initial state explicitly. The current default is the inherited
-zero vector, an equilibrium; it does not start at `(2, 0)` or automatically find a cycle.
+The default initial state is `(2, 0)`, close to the limit cycle. The origin is an equilibrium.
 
 ### Duffing Oscillator
 
@@ -723,13 +731,12 @@ DuffingSystem duffing(0.3, -1, 1, 0.5, 1.2); // delta, alpha, beta, gamma, omega
 Vector<Real> duffingDerivative(3);
 duffing.derivs(0, Vector<Real>{1, 0, 0}, duffingDerivative);
 std::cout << "Duffing phase rate: " << duffingDerivative[2] << "\n";
-std::cout << "Current autonomy metadata: " << duffing.isAutonomous() << "\n";
+std::cout << "Autonomous: " << duffing.isAutonomous() << "\n";
 ```
 
 State order is `[x, v, theta]`; the equations use `cos(theta)` and `theta' = omega`.
-There is no explicit time dependence in this lifted RHS. Its current `isAutonomous()`
-metadata nevertheless returns false, so the equilibrium-search API rejects it.
-This documentation reflects that existing mismatch without changing the model or flag.
+There is no explicit time dependence in this lifted RHS, so `isAutonomous()` is true. The
+phase always advances, so for `omega != 0` the system has no equilibria.
 
 ### Chua's Circuit
 
@@ -847,14 +854,14 @@ Use the supplied invariant API rather than declaring an incomplete abstract exam
 HenonHeilesSystem hamiltonian;
 auto state = hamiltonian.getDefaultInitialCondition();
 std::cout << hamiltonian.getInvariantName(0) << ": " << hamiltonian.computeInvariant(0, state) << "\n";
-std::cout << "Independent E parameter: " << hamiltonian.getParam(0) << "\n";
+std::cout << "Parameter E: " << hamiltonian.getParam(0) << "\n";
 DoublePendulumSystem pendulum;
 std::cout << "Pendulum energy: " << pendulum.computeInvariant(0, pendulum.getDefaultInitialCondition()) << "\n";
 ```
 
-The current Henon-Heiles `E` parameter is independent metadata: it does not choose
-the initial condition or alter the RHS. Its default value is `0.1`, while the
-default state has computed energy `0.065`. Use `computeInvariant()` or `getEnergy()`
+The Henon-Heiles parameter `E` chooses the default initial state, which has this
+energy (the state at rest for `E <= 0`). It does not alter the RHS, and other initial
+states have their own energy. Use `computeInvariant()` or `getEnergy()`
 to evaluate the state actually integrated. This example evaluates energies at
 individual states; it does not establish conservation by an arbitrary numerical solver.
 

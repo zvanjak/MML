@@ -351,7 +351,7 @@ namespace MML::Tests::Algorithms::ODEEventDetectionTests
 				[](const EventInfo& e) { return e.eventIndex == 1; });
 			
 			REQUIRE(apexEvent != result.events.end());
-			REQUIRE_THAT(apexEvent->state[1], WithinAbs(apexHeight, 1e-6));
+			REQUIRE_THAT(apexEvent->state[1], WithinAbs(apexHeight, TOL(1e-6, 2e-4)));  // event time tolerance times the speed of 10 m/s
 			REQUIRE(apexEvent->direction == EventDirection::Increasing);
 		}
 		

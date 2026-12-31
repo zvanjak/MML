@@ -516,32 +516,23 @@ namespace MML
 		}
 
 		/// @brief Get rotation axis (for non-identity rotation quaternions)
-		/// @return Unit vector along rotation axis
+		/// @return Unit vector along rotation axis; (0, 0, 1) when there is no rotation
 		Vec3Cart getRotationAxis() const
 		{
-			if (IsIdentity())
-				return Vec3Cart(0, 0, 1);
-			
 			Vec3Cart axis(_data[1], _data[2], _data[3]);
 			Real vecNorm = axis.NormL2();
 			
-			if (vecNorm < PrecisionValues<Real>::QuaternionZeroThreshold)
+			if (vecNorm <= PrecisionValues<Real>::QuaternionZeroThreshold * std::abs(_data[0]))
 				return Vec3Cart(0, 0, 1);
 			
 			return axis / vecNorm;
 		}
 
 		/// @brief Get rotation angle in radians
-		/// @return Rotation angle θ = 2*acos(w)
+		/// @return Rotation angle θ = 2*atan2(|v|, w) in [0, 2π]; unlike 2*acos(w) this keeps small angles accurate
 		Real getRotationAngle() const
 		{
-			Real w = _data[0];
-			
-			// Clamp to [-1, 1] for numerical stability
-			if (w > 1.0) w = 1.0;
-			if (w < -1.0) w = -1.0;
-			
-			return MML::Real(2.0) * std::acos(w);
+			return MML::Real(2.0) * std::atan2(Vector().NormL2(), _data[0]);
 		}
 
 		/// @brief Get axis-angle representation

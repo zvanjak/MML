@@ -8,6 +8,7 @@
 #define MML_STATISTICS_DISCRETE_DISTRIBUTIONS_H
 
 #include <mml/algorithms/Statistics.h>
+#include <mml/algorithms/Statistics/Distributions.h>
 #include <mml/MMLExceptions.h>
 #include <mml/base/SpecialFunctions.h>
 #include <mml/base/Random.h>
@@ -81,15 +82,16 @@ namespace MML
 				return std::clamp(value, Real(0), Real(1));
 			}
 
-			inline DiscreteSamplingReal LogBinomialCoefficient(int n, int k) {
+			/// log of C(n,k) p^k q^(n-k) for 0 <= k <= n and q = 1 - p, both positive.
+			/// The conditional Poisson identity avoids the cancellation between O(n log n) log-gamma terms.
+			inline DiscreteSamplingReal LogBinomialPmf(int n, int k, DiscreteSamplingReal p, DiscreteSamplingReal q) {
 				using Wide = DiscreteSamplingReal;
-				if (k < 0 || k > n) return -std::numeric_limits<Wide>::infinity();
-				k = std::min(k, n - k);
-				if (k == 0) return 0;
-				if (k == 1) return std::log(Wide(n));
-				return std::lgamma(Wide(n) + 1) - std::lgamma(Wide(k) + 1) - std::lgamma(Wide(n - k) + 1);
+				if (n == 0) return 0;
+				if (k == 0) return Wide(n) * (p < q ? std::log1p(-p) : std::log(q));
+				if (k == n) return Wide(n) * (q < p ? std::log1p(-q) : std::log(p));
+				return PoissonSamplingLogPmf(k, Wide(n) * p) + PoissonSamplingLogPmf(Wide(n) - k, Wide(n) * q)
+					- PoissonSamplingLogPmf(n, n);
 			}
-
 			template<class Cdf>
 			int DiscreteQuantile(Real probability, Cdf cdf, int minimum, int maximum,
 				int maxIterations = Precision::DiscreteQuantileMaxIterations) {
@@ -112,20 +114,6 @@ namespace MML
 				if (high - low > 1)
 					throw ConvergenceError("Discrete quantile exhausted its integer search budget", iteration, Real(high - low));
 				return high;
-			}
-
-			template<class Pmf>
-			Real SumDiscreteProbabilities(int first, int last, Pmf pmf) {
-				if (last < first) return 0;
-				const int distance = last - first;
-				if (distance >= Precision::DiscreteCdfMaxTerms)
-					throw ConvergenceError("Discrete CDF exceeds its accumulation budget", 0, Real(distance) + 1);
-				CompensatedSum sum;
-				for (int k = first;; ++k) {
-					sum.Add(CheckedDiscreteProbability(pmf(k)));
-					if (k == last) break;
-				}
-				return CheckedDiscreteProbability(sum.Value());
 			}
 		}
 
@@ -217,12 +205,8 @@ namespace MML
 				if (p == MML::Real(0.0)) return (k == 0) ? MML::Real(1.0) : MML::Real(0.0);
 				if (p == MML::Real(1.0)) return (k == n) ? MML::Real(1.0) : MML::Real(0.0);
 
-				using Wide = StatisticsDetail::DiscreteSamplingReal;
-				const Wide probability = p;
-				const Wide logPmf = StatisticsDetail::LogBinomialCoefficient(n, k)
-					+ Wide(k) * std::log(probability)
-					+ Wide(n - k) * std::log1p(-probability);
-				return static_cast<Real>(std::exp(logPmf));
+				const StatisticsDetail::DiscreteSamplingReal probability = p;
+				return static_cast<Real>(std::exp(StatisticsDetail::LogBinomialPmf(n, k, probability, 1 - probability)));
 			}
 
 			/// Cumulative distribution function P(X <= k).
@@ -237,7 +221,7 @@ namespace MML
 				// Evaluate the upper beta tail when the CDF is near one, retaining tiny p.
 				if (Real(k) + 1 > Real(n) * p)
 					return StatisticsDetail::CheckedDiscreteProbability(1 - SpecialFunctions::RegularizedBetaI(p, Real(k) + 1, Real(n - k)));
-				return SpecialFunctions::RegularizedBetaI(1 - p, Real(n - k), Real(k) + 1);
+				return StatisticsDetail::BetaTail(p, Real(k) + 1, Real(n - k), true);
 			}
 
 			/// Return the smallest k such that CDF(k) >= probability.
@@ -319,8 +303,7 @@ namespace MML
 			{
 				ValidateParameters();
 				if (k < 0) return 0.0;
-				Real logPmf = k * std::log(lambda) - lambda - std::lgamma(Real(k) + 1);
-				return std::exp(logPmf);
+				return static_cast<Real>(std::exp(StatisticsDetail::PoissonSamplingLogPmf(k, lambda)));
 			}
 
 			/// Cumulative distribution function P(X <= k).
@@ -540,10 +523,8 @@ namespace MML
 				int kMax = supportMax();
 				if (k < kMin || k > kMax) return 0.0;
 
-				const auto logPmf = StatisticsDetail::LogBinomialCoefficient(K, k)
-					+ StatisticsDetail::LogBinomialCoefficient(N - K, n - k)
-					- StatisticsDetail::LogBinomialCoefficient(N, n);
-				return static_cast<Real>(std::exp(logPmf));
+				if (kMin == kMax) return 1.0;
+				return static_cast<Real>(std::exp(LogPmf(k)));
 			}
 
 			/// Cumulative distribution function P(X <= k).
@@ -556,10 +537,10 @@ namespace MML
 				int kMax = supportMax();
 				if (k >= kMax) return 1.0;
 
+				// Sum away from the mean, where the terms fall off faster than geometrically
 				if (Real(k) < mean())
-					return StatisticsDetail::SumDiscreteProbabilities(kMin, k, [this](int i) { return pmf(i); });
-				return StatisticsDetail::CheckedDiscreteProbability(1
-					- StatisticsDetail::SumDiscreteProbabilities(k + 1, kMax, [this](int i) { return pmf(i); }));
+					return StatisticsDetail::CheckedDiscreteProbability(TailSum(k, -1));
+				return StatisticsDetail::CheckedDiscreteProbability(1 - TailSum(k + 1, 1));
 			}
 
 			/// Return the smallest k such that CDF(k) >= probability.
@@ -596,6 +577,35 @@ namespace MML
 			Real stddev() const { ValidateParameters(); return std::sqrt(variance()); }
 
 		private:
+			using Wide = StatisticsDetail::DiscreteSamplingReal;
+
+			/// Three binomial probabilities with p = n/N, which cancels out. Requires kMin < kMax.
+			Wide LogPmf(int k) const {
+				const Wide p = Wide(n) / N, q = (Wide(N) - n) / N;
+				return StatisticsDetail::LogBinomialPmf(K, k, p, q)
+					+ StatisticsDetail::LogBinomialPmf(N - K, n - k, p, q)
+					- StatisticsDetail::LogBinomialPmf(N, n, p, q);
+			}
+
+			/// Sum of the probabilities from k on, in steps of direction (+1 or -1), until the rest is negligible.
+			Real TailSum(int k, int direction) const {
+				// Ends after a few standard deviations, at most about 1e5 terms for int parameters
+				const int end = direction > 0 ? supportMax() : supportMin();
+				Wide term = 1, sum = 1; // relative to the first one
+				const Wide first = std::exp(LogPmf(k));
+				while (k != end) {
+					const Wide i = direction > 0 ? k : k - 1; // ratio of the probabilities of i+1 and i
+					const Wide ratio = (Wide(K) - i) / (i + 1) * ((Wide(n) - i) / (Wide(N) - K - n + i + 1));
+					const Wide step = direction > 0 ? ratio : 1 / ratio;
+					term *= step;
+					sum += term;
+					k += direction;
+					// The ratios keep falling, so the rest is less than a geometric series
+					if (step < 1 && term * step / (1 - step) <= Precision::Eps * sum) break;
+				}
+				return static_cast<Real>(first * sum);
+			}
+
 			int supportMin() const { return std::max(0, n - N + K); }
 			int supportMax() const { return std::min(n, K); }
 

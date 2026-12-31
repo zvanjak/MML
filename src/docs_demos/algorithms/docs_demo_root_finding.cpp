@@ -33,14 +33,13 @@ void Docs_Demo_CallbackAccounting()
               << root.function_evaluations << " objective calls\n";
 
     int objectiveCalls = 0;
-    ScalarFunctionFromStdFunc<2> objective([&](const VectorN<Real, 2>&) {
+    ScalarFunctionFromStdFunc<2> objective([&](const VectorN<Real, 2>& x) {
         ++objectiveCalls;
-        return Real(1);
+        return 1 + x[0] * x[0] + 2 * x[1] * x[1];
     });
     Optimization::NelderMead optimizer;
-    const auto minimum = optimizer.Minimize(objective, VectorN<Real, 2>{0, 0});
-    if (minimum.function_evaluations != objectiveCalls || objectiveCalls != 3
-        || minimum.iterations != 0)
+    const auto minimum = optimizer.Minimize(objective, VectorN<Real, 2>{1, 1});
+    if (minimum.function_evaluations != objectiveCalls || !minimum.converged)
         throw std::runtime_error("Nelder-Mead callback accounting failed");
     std::cout << "Nelder-Mead: " << minimum.iterations << " iterations, "
               << minimum.function_evaluations << " objective calls\n";

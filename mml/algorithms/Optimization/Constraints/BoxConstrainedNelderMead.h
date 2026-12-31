@@ -111,10 +111,11 @@ namespace MML::Optimization
 			bounds.Project(start); // dimension validation
 			AlgorithmTimer timer;
 
-			Matrix<Real> simplex = Detail::BuildBoundedSimplex(start, bounds, deltas);
+			ValidateVectorFinite<N>(start, "BoxConstrainedNelderMead starting point");
 			Detail::ProjectedScalarFunction<N> projectedFunc(func, bounds);
 			NelderMead optimizer(_config.tolerance, _config.max_iterations);
-			MultidimOptimizationResult result = optimizer.Minimize(projectedFunc, simplex);
+			MultidimOptimizationResult result = optimizer.MinimizeWithRestarts<N>(projectedFunc, start,
+				[&](const VectorN<Real, N>& point) { return Detail::BuildBoundedSimplex(point, bounds, deltas); });
 
 			VectorN<Real, N> rawXmin;
 			for (int component = 0; component < N; ++component)

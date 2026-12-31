@@ -4,7 +4,7 @@ project(MML_Examples VERSION 1.0)
 add_executable(Example00_NBodyGravity
     00_N_body_gravity/main.cpp
 )
-target_include_directories(Example00_NBodyGravity PRIVATE 
+target_include_directories(Example00_NBodyGravity PRIVATE
     ${CMAKE_SOURCE_DIR}
 )
 
@@ -12,7 +12,7 @@ target_include_directories(Example00_NBodyGravity PRIVATE
 add_executable(Example01_ProjectileLaunch
     01_projectile_launch/main.cpp
 )
-target_include_directories(Example01_ProjectileLaunch PRIVATE 
+target_include_directories(Example01_ProjectileLaunch PRIVATE
     ${CMAKE_SOURCE_DIR}
 )
 
@@ -20,7 +20,7 @@ target_include_directories(Example01_ProjectileLaunch PRIVATE
 add_executable(Example02_DoublePendulum
     02_double_pendulum/main.cpp
 )
-target_include_directories(Example02_DoublePendulum PRIVATE 
+target_include_directories(Example02_DoublePendulum PRIVATE
     ${CMAKE_SOURCE_DIR}
 )
 
@@ -50,33 +50,6 @@ add_executable(Example06_LorentzTransform
     06_Lorentz_transformations/main.cpp
 )
 target_include_directories(Example06_LorentzTransform PRIVATE ${CMAKE_SOURCE_DIR})
-
-# Example 07 requires MPL headers not distributed with public MML.
-message(STATUS "Skipping Example07_EMFields: MPL dependencies are not part of public MML")
-
-# Example 08: General relativity curvature and geodesics
-add_executable(Example08_GRExamples
-    08_GR_examples/main.cpp
-)
-target_include_directories(Example08_GRExamples PRIVATE ${CMAKE_SOURCE_DIR})
-
-# Example 09: Typed differential forms gradient and directional derivative
-add_executable(Example09_TypedFormsGradient
-    09_typed_forms_gradient/main.cpp
-)
-target_include_directories(Example09_TypedFormsGradient PRIVATE ${CMAKE_SOURCE_DIR})
-
-# Example 10: Typed differential forms flux and surface normal
-add_executable(Example10_TypedFormsFlux
-    10_typed_forms_flux/main.cpp
-)
-target_include_directories(Example10_TypedFormsFlux PRIVATE ${CMAKE_SOURCE_DIR})
-
-# Example 11: Vector-space semantic layer
-add_executable(Example11_VectorSpaces
-    11_vector_spaces/main.cpp
-)
-target_include_directories(Example11_VectorSpaces PRIVATE ${CMAKE_SOURCE_DIR})
 
 # Example 12: Tourism dataset statistics
 add_executable(Example12_Statistics

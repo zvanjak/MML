@@ -49,6 +49,7 @@ namespace MML
 		int iterations = 0;                   ///< Iterations / refinement levels performed (1 for fixed rules)
 		bool converged = false;               ///< Criterion checked and met
 		bool error_estimated = false;         ///< An error estimate exists (false for fixed rules)
+		Real absolute_integral = NoEstimate;  ///< Estimate of the integral of |f|, the scale of the tolerance, if the method computes one
 
 		BasicIntegrationResult() = default;
 
@@ -142,7 +143,22 @@ namespace MML
 			Complex Value() const { return {real.Value(), imaginary.Value()}; }
 		};
 
+		/// Product of the factors divided by denominator, without intermediate overflow or underflow.
 		inline Real Product(std::initializer_list<Real> factors, Real denominator = 1) {
+			if (denominator == 1) {
+				// While every partial product is a normal number this equals the scaled product
+				// bit for bit, and it avoids one frexp call per factor.
+				constexpr Real underflow = std::numeric_limits<Real>::min();
+				Real product = 1;
+				bool normal = true;
+				for (Real factor : factors) {
+					product *= factor;
+					const Real magnitude = std::abs(product);
+					normal = normal && magnitude >= underflow
+						&& magnitude <= std::numeric_limits<Real>::max();
+				}
+				if (normal) return product;
+			}
 			int exponent = 0;
 			Real fraction = 1 / std::frexp(denominator, &exponent);
 			exponent = -exponent;
@@ -160,7 +176,8 @@ namespace MML
 		}
 
 		inline void RequireFinite(Real value, const char* context) {
-			if (!std::isfinite(value))
+			// Same test as std::isfinite, which is an out-of-line library call with MSVC. NaN fails it too.
+			if (!(std::abs(value) <= std::numeric_limits<Real>::max()))
 				throw NumericalMethodError(std::string(context) + ": non-finite integral or error estimate");
 		}
 
@@ -213,9 +230,13 @@ namespace MML
 					result.error_message = part->error_message;
 					return result;
 				}
+			// Parts that cancel leave a small value; the tolerance refers to the integral of |f| as in each part.
+			result.absolute_integral = left.absolute_integral + right.absolute_integral;
 			const Real floor = Precision::IntegrationRoundoffFloorScale * std::abs(left.value) +
 				Precision::IntegrationRoundoffFloorScale * std::abs(right.value);
-			if (checkTolerance && result.converged && result.error_estimate > tolerance * std::abs(result.value) + floor) {
+			const Real scale = std::isfinite(result.absolute_integral)
+				? std::max(result.absolute_integral, std::abs(result.value)) : std::abs(result.value);
+			if (checkTolerance && result.converged && result.error_estimate > tolerance * scale + floor) {
 				result.converged = false;
 				result.status = AlgorithmStatus::MaxIterationsExceeded;
 				result.error_message = "Combined integration uncertainty exceeds the global tolerance";
@@ -223,40 +244,53 @@ namespace MML
 			return result;
 		}
 
-		template<size_t Dimension>
-		std::vector<std::array<std::array<Real, 2>, Dimension>> SplitBox(
-			const std::array<std::array<Real, 2>, Dimension>& box) {
-			using Box = std::array<std::array<Real, 2>, Dimension>;
-			std::array<Real, Dimension> midpoints;
-			for (size_t i = 0; i < Dimension; ++i) {
-				midpoints[i] = std::midpoint(box[i][0], box[i][1]);
-				if (midpoints[i] == box[i][0] || midpoints[i] == box[i][1]) return {};
-			}
-			std::vector<Box> children(size_t(1) << Dimension);
-			for (size_t mask = 0; mask < children.size(); ++mask)
-				for (size_t axis = 0; axis < Dimension; ++axis)
-					children[mask][axis] = (mask & (size_t(1) << axis))
-						? std::array<Real, 2>{midpoints[axis], box[axis][1]}
-						: std::array<Real, 2>{box[axis][0], midpoints[axis]};
-			return children;
+		/// Estimate for one cell of an adaptive rule. An error at or below roundoff_floor is only
+		/// arithmetic noise, which dividing the cell cannot reduce. It holds only what refinement
+		/// needs, because the queue keeps one for every cell.
+		template<typename TValue>
+		struct CellEstimate {
+			TValue value{};
+			Real error_estimate = 0;
+			Real roundoff_floor = 0;
+			CellEstimate() = default;
+			CellEstimate(TValue cellValue, Real error, Real floor)
+				: value(cellValue), error_estimate(error), roundoff_floor(floor) {}
+		};
+
+		/// True if a rule can still tell its nodes in both halves of [a,b] apart from the ends.
+		/// @param outermostNode Largest node of the rule on [-1,1]. Without this limit, rounding moves it onto
+		///        the end of the cell, where the integrand may be singular.
+		inline bool CanHalve(Real a, Real b, Real outermostNode) {
+			const Real midpoint = std::midpoint(a, b);
+			if (midpoint == a || midpoint == b) return false;
+			const Real distance = std::abs(HalfWidth(a, b)) * ((1 - outermostNode) / 2);
+			return distance >= Precision::IntegrationMinNodeDistance * std::max(std::abs(a), std::abs(b));
 		}
 
+		/// Best-first refinement: divides the cell with the largest error until the error of the whole
+		/// integral meets the tolerance.
+		/// @param evaluate domain -> CellEstimate. If it also has a magnitude (integral of the absolute value),
+		///        the relative tolerance refers to the sum of these, so that an integral that cancels to 0 converges.
+		/// @param split (domain, its estimate) -> children; an empty vector if the domain cannot be divided
 		template<class Result, class Domain, class Evaluate, class Split>
 		void RefineCells(Result& result, const std::vector<Domain>& domains, Evaluate&& evaluate, Split&& split,
 			Real absolute, Real relative, int maxDepth, int maxEvaluations, int ruleCost) {
 			ValidateAdaptive(absolute, relative, maxDepth, maxEvaluations);
 			using Value = decltype(result.value);
 			using ValueSum = std::conditional_t<std::is_same_v<Value, Complex>, ComplexSum, Sum>;
+			using Estimate = std::decay_t<decltype(evaluate(domains.front()))>;
 			struct Cell {
 				Domain domain;
-				BasicIntegrationResult<Value> estimate;
+				Estimate estimate;
 				int depth;
 				bool operator<(const Cell& other) const { return estimate.error_estimate < other.estimate.error_estimate; }
 			};
-			std::priority_queue<Cell> pending;
-			ValueSum values, terminalValues;
-			Sum errors, terminalErrors;
-			int deepest = 0, subdivisions = 0, stalled = 0;
+			std::priority_queue<Cell> pending;	// cells that may still improve
+			ValueSum values, terminalValues;	// terminal: cells that stay as they are
+			Sum errors, terminalErrors, magnitudes;
+			constexpr bool hasMagnitude = requires(const Estimate& estimate) { estimate.magnitude; };
+			int deepest = 0, subdivisions = 0;
+			bool depthReached = false;
 			result.value = NoEstimate;
 			result.error_estimate = NoEstimate;
 			result.error_estimated = false;
@@ -277,26 +311,50 @@ namespace MML
 					result.max_depth_reached = deepest;
 				}
 			};
+			auto target = [&]() {
+				if constexpr (hasMagnitude) return std::max(absolute, relative * magnitudes.Value());
+				else return std::max(absolute, relative * std::abs(result.value));
+			};
+			auto finalize = [&](const Estimate& estimate) {
+				terminalValues.Add(estimate.value);
+				terminalErrors.Add(estimate.error_estimate);
+			};
+			auto measure = [&](const Domain& domain, int depth) {
+				Cell cell{domain, evaluate(domain), depth};
+				RequireFinite(cell.estimate.value, "Adaptive cell");
+				RequireFinite(cell.estimate.error_estimate, "Adaptive cell");
+				return cell;
+			};
+			auto add = [&](const Cell& cell) {
+				values.Add(cell.estimate.value);
+				errors.Add(cell.estimate.error_estimate);
+				if constexpr (hasMagnitude) magnitudes.Add(cell.estimate.magnitude);
+				deepest = std::max(deepest, cell.depth);
+				const bool canImprove = cell.estimate.error_estimate > cell.estimate.roundoff_floor;
+				if (canImprove && cell.depth < maxDepth) pending.push(cell);
+				else {
+					finalize(cell.estimate);
+					depthReached = depthReached || canImprove;
+				}
+			};
 			if (domains.size() > static_cast<size_t>(maxEvaluations / ruleCost)) {
 				fail(AlgorithmStatus::ResourceLimitExceeded, "Evaluation budget cannot cover the initial integration domain");
 				return;
 			}
-			for (const auto& domain : domains) {
-				auto estimate = evaluate(domain);
-				RequireFinite(estimate.value, "Adaptive cell");
-				RequireFinite(estimate.error_estimate, "Adaptive cell");
-				values.Add(estimate.value);
-				errors.Add(estimate.error_estimate);
-				if (maxDepth > 0) pending.push({domain, estimate, 0});
-				else {
-					terminalValues.Add(estimate.value);
-					terminalErrors.Add(estimate.error_estimate);
-				}
-			}
+			for (const auto& domain : domains) add(measure(domain, 0));
 			publish();
+			auto succeed = [&]() {
+				result.status = AlgorithmStatus::Success;
+				result.converged = true;
+				result.error_message.clear();
+			};
 			for (;;) {
-				Real target = std::max(absolute, relative * std::abs(result.value));
-				if (result.error_estimate <= target) {
+				if (result.error_estimate <= target()) {
+					// A single cell that was never subdivided has nothing to re-sum.
+					if (subdivisions == 0 && domains.size() == 1) {
+						succeed();
+						return;
+					}
 					// Re-sum the retained frontier before approval; removed parent errors must not cancel leaf uncertainty.
 					auto frontier = pending;
 					values = terminalValues;
@@ -307,57 +365,41 @@ namespace MML
 						frontier.pop();
 					}
 					publish();
-					target = std::max(absolute, relative * std::abs(result.value));
-					if (result.error_estimate <= target) {
-						result.status = AlgorithmStatus::Success;
-						result.converged = true;
-						result.error_message.clear();
+					if (result.error_estimate <= target()) {
+						succeed();
 						return;
 					}
 				}
-				if (pending.empty()) {
-					fail(AlgorithmStatus::MaxIterationsExceeded, "Adaptive integration depth exhausted before the global tolerance was met");
+				// The terminal cells alone can keep the error above the target, whatever the others still gain.
+				const Real terminalError = terminalErrors.Value();
+				if (pending.empty() || (terminalError > target() && result.error_estimate <= 2 * terminalError)) {
+					if (depthReached)
+						fail(AlgorithmStatus::MaxIterationsExceeded, "Adaptive integration depth exhausted before the global tolerance was met");
+					else
+						fail(AlgorithmStatus::ToleranceUnachievable, "Adaptive integration reached the limits of floating-point arithmetic before the global tolerance was met");
 					return;
 				}
-				const auto parent = pending.top();
-				const auto children = split(parent.domain);
+				const Cell parent = pending.top();
+				const auto children = split(parent.domain, parent.estimate);
 				if (children.empty()) {
-					fail(AlgorithmStatus::ToleranceUnachievable, "Adaptive integration cannot subdivide floating-point coordinates further");
-					return;
+					pending.pop();
+					finalize(parent.estimate);
+					continue;
 				}
 				if (children.size() > static_cast<size_t>((maxEvaluations - result.function_evaluations) / ruleCost)) {
 					fail(AlgorithmStatus::ResourceLimitExceeded, "Evaluation budget cannot complete another whole-domain refinement");
 					return;
 				}
+				// Measure all children first: if the integrand throws, the published result still covers the whole domain.
 				std::vector<Cell> replacements;
-				for (const auto& child : children) {
-					auto estimate = evaluate(child);
-					RequireFinite(estimate.value, "Adaptive cell");
-					RequireFinite(estimate.error_estimate, "Adaptive cell");
-					replacements.push_back({child, estimate, parent.depth + 1});
-				}
-				const Real previousError = result.error_estimate;
+				for (const auto& child : children) replacements.push_back(measure(child, parent.depth + 1));
 				pending.pop();
 				values.Add(-parent.estimate.value);
 				errors.Add(-parent.estimate.error_estimate);
-				for (const auto& child : replacements) {
-					values.Add(child.estimate.value);
-					errors.Add(child.estimate.error_estimate);
-					deepest = std::max(deepest, child.depth);
-					if (child.depth < maxDepth) pending.push(child);
-					else {
-						terminalValues.Add(child.estimate.value);
-						terminalErrors.Add(child.estimate.error_estimate);
-					}
-				}
+				if constexpr (hasMagnitude) magnitudes.Add(-parent.estimate.magnitude);
+				for (const auto& child : replacements) add(child);
 				++subdivisions;
 				publish();
-				stalled = result.error_estimate >= previousError ? stalled + 1 : 0;
-				if (stalled >= Precision::IntegrationStagnationLimit &&
-					result.error_estimate > std::max(absolute, relative * std::abs(result.value))) {
-					fail(AlgorithmStatus::ToleranceUnachievable, "Adaptive integration error estimate stopped improving before the global tolerance was met");
-					return;
-				}
 			}
 		}
 
@@ -376,6 +418,7 @@ namespace MML
 			out.error_estimated = r.error_estimated;
 			out.error_estimate = r.error_estimated ? r.error_estimate : NoEstimate;
 			out.error_message = r.error_message;
+			out.absolute_integral = r.absolute_integral;
 			if (r.function_evaluations > 0)
 				out.function_evaluations = r.function_evaluations;
 			if (!IsUsable(r.status)) {

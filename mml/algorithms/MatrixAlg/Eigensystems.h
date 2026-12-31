@@ -65,7 +65,7 @@ namespace MML::MatrixAlg
 				if (!std::isfinite(vectorNorm) || vectorNorm == Magnitude{})
 					throw MatrixNumericalError("Eigensystem - zero or non-finite eigenvector norm at column " +
 						std::to_string(eigenIndex));
-				const Magnitude denominator = std::max(Magnitude{1}, matrixNorm * vectorNorm);
+				const Magnitude denominator = matrixNorm > Magnitude{} ? matrixNorm * vectorNorm : Magnitude{1};
 				if (!std::isfinite(denominator))
 					throw MatrixNumericalError("Eigensystem - non-finite residual denominator at column " +
 						std::to_string(eigenIndex));
@@ -122,7 +122,7 @@ namespace MML::MatrixAlg
 			throw DomainError("SymmetricEigensystem - tolerance must be finite and nonnegative");
 		if (maxIterations < 0)
 			throw DomainError("SymmetricEigensystem - maxIterations must be nonnegative");
-		if (!IsSymmetric(matrix, MatrixComparisonTolerance<Real>{tolerance, tolerance}))
+		if (!IsSymmetric(matrix, MatrixComparisonTolerance<Real>{{}, tolerance}))
 			throw MatrixDimensionError("SymmetricEigensystem - matrix must be symmetric",
 				matrix.rows(), matrix.cols(), -1, -1);
 		MatrixSym<Real> symmetric(matrix.rows());
@@ -163,7 +163,7 @@ namespace MML::MatrixAlg
 			throw DomainError("HermitianEigensystem - tolerance must be finite and nonnegative");
 		if (maxIterations < 0)
 			throw DomainError("HermitianEigensystem - maxIterations must be nonnegative");
-		if (!IsHermitian(matrix, MatrixComparisonTolerance<Real>{tolerance, tolerance}))
+		if (!IsHermitian(matrix, MatrixComparisonTolerance<Real>{{}, tolerance}))
 			throw MatrixDimensionError("HermitianEigensystem - matrix must be Hermitian",
 				matrix.rows(), matrix.cols(), -1, -1);
 		Matrix<Complex> hermitian(matrix.rows(), matrix.cols());
@@ -233,7 +233,7 @@ namespace MML::MatrixAlg
 		EigensystemResult<Scalar> result;
 		if constexpr (MMLComplex<Scalar>)
 		{
-			if (IsHermitian(matrix, MatrixComparisonTolerance<MatrixMagnitude<Scalar>>{tolerance, tolerance}))
+			if (IsHermitian(matrix, MatrixComparisonTolerance<MatrixMagnitude<Scalar>>{{}, tolerance}))
 			{
 				const auto selfAdjoint = HermitianEigensystem(matrix, tolerance, maxIterations);
 				result.eigenvalues.resize(selfAdjoint.eigenvalues.size());
@@ -262,7 +262,7 @@ namespace MML::MatrixAlg
 		}
 		else
 		{
-			if (IsSymmetric(matrix, MatrixComparisonTolerance<MatrixMagnitude<Scalar>>{tolerance, tolerance}))
+			if (IsSymmetric(matrix, MatrixComparisonTolerance<MatrixMagnitude<Scalar>>{{}, tolerance}))
 			{
 				const auto selfAdjoint = SymmetricEigensystem(matrix, tolerance, maxIterations);
 				result.eigenvalues.resize(selfAdjoint.eigenvalues.size());

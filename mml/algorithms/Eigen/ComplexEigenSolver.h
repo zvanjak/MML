@@ -72,16 +72,27 @@ namespace MML
 					schur(row, col) = matrix(row, col) / scale;
 			Matrix<Complex> schurVectors = Matrix<Complex>::Identity(size);
 
+			// Rounding level costs only a step more than a loose tolerance, see EigenSolver
+			const Real deflation = std::min(tolerance, Precision::FewRoundingErrors);
 			int activeSize = size;
+			int stepsSinceDeflation = 0;
 			while (activeSize > 1 && result.iterations < maxIterations) {
-				if (CanDeflate(schur, activeSize, tolerance)) {
+				if (CanDeflate(schur, activeSize, deflation)) {
 					for (int col = 0; col < activeSize - 1; ++col)
 						schur(activeSize - 1, col) = Complex{};
 					--activeSize;
+					stepsSinceDeflation = 0;
 					continue;
 				}
 
-				const Complex shift = WilkinsonShift(schur, activeSize);
+				Complex shift = WilkinsonShift(schur, activeSize);
+				// A unitary matrix such as a cyclic permutation is a fixed point for shift 0
+				if (++stepsSinceDeflation % 10 == 0) {
+					Real lowerNorm = 0;
+					for (int col = 0; col < activeSize - 1; ++col)
+						lowerNorm = std::hypot(lowerNorm, static_cast<Real>(std::abs(schur(activeSize - 1, col))));
+					shift += static_cast<MML::Real>(0.75) * lowerNorm;
+				}
 				Matrix<Complex> shifted(activeSize, activeSize);
 				for (int row = 0; row < activeSize; ++row)
 					for (int col = 0; col < activeSize; ++col)
@@ -123,7 +134,7 @@ namespace MML
 				++result.iterations;
 			}
 
-			while (activeSize > 1 && CanDeflate(schur, activeSize, tolerance)) {
+			while (activeSize > 1 && CanDeflate(schur, activeSize, deflation)) {
 				for (int col = 0; col < activeSize - 1; ++col)
 					schur(activeSize - 1, col) = Complex{};
 				--activeSize;
@@ -272,8 +283,7 @@ namespace MML
 			Real maximum = static_cast<MML::Real>(0.0);
 			for (int index = 0; index < matrix.rows(); ++index) {
 				const Vector<Complex> vector = eigenvectors.VectorFromColumn(index);
-				const Real residual = (matrix * vector - eigenvalues[index] * vector).NormL2() /
-					std::max(static_cast<MML::Real>(1.0), matrixNorm * vector.NormL2());
+				const Real residual = (matrix * vector - eigenvalues[index] * vector).NormL2() / (matrixNorm * vector.NormL2());
 				maximum = std::max(maximum, residual);
 			}
 			return maximum;

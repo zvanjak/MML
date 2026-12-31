@@ -21,6 +21,7 @@ Located in `FLTK/`
 
 **Usage:**
 ```bash
+sudo apt install libfltk1.3      # one time, or libfltk1.3t64 on Ubuntu 24.04
 cd FLTK
 ./MML_RealFunctionVisualizer_FLTK
 ```
@@ -40,6 +41,9 @@ Located in `Qt/`
 - `MML_ParametricCurve3D_Visualizer` - 3D parametric curves
 - `MML_ParticleVisualizer3D` - 3D particle simulations
 - `MML_VectorField3D_Visualizer` - 3D vector fields
+- `MML_ParametricSurface_Visualizer` - Parametric surfaces
+- `MML_ScalarFunction3D_Visualizer` - 3D scalar functions
+- `MML_RigidBodyMovement_Visualizer` - Rigid body motion
 
 **Visualizers (2D):**
 - `MML_RealFunctionVisualizer` - Plot 1D real functions
@@ -50,7 +54,7 @@ Located in `Qt/`
 
 **Dependencies (one-time install):**
 ```bash
-sudo apt install libxkbcommon-x11-0 libxcb-xkb1
+sudo apt install libxkbcommon-x11-0 libxcb-xkb1 libxcb-cursor0 libopengl0 libglx0
 ```
 
 **Usage:**
@@ -62,14 +66,11 @@ cd Qt
 
 ## Example Data Files
 
-Data files are located in the WPF project directories:
-- `../../WPF/MML_ParametricCurve3D_Visualizer/data/`
-- `../../WPF/MML_VectorField3D_Visualizer/data/`
-- `../../WPF/MML_ScalarFunction2D_Visualizer/data/`
+Sample files are in the `data` folder of the MML_Visualizers repository.
 
 ## Build Information
 
-- FLTK visualizers: Built Jan 27, 2026 with theming support
-- Qt visualizers: Built Jan 27, 2026 with Qt 6.9.3
+- Built Dec 26, 2026 on Ubuntu 24.04, needs glibc 2.38 or later
+- Qt visualizers: compiled with Qt 6.4.2, run with the bundled Qt 6.9.3 libraries
 - Total size: ~70MB (including all Qt libraries)
 

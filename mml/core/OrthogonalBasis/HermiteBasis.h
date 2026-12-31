@@ -126,7 +126,7 @@ namespace MML
             // DLMF 18.9.1's normalized recurrence, with a shared binary exponent.
             // Keep the Gaussian separate so its underflow cannot erase a representable high-order wave.
             int xExponent = 0;
-            std::frexp(x, &xExponent);
+            static_cast<void>(std::frexp(x, &xExponent));
             xExponent = std::max(0, xExponent);
             const Real scaledX = std::ldexp(x, -xExponent);
             Real previous = 0, current = 1 / std::sqrt(std::sqrt(Constants::PI));
@@ -138,7 +138,7 @@ namespace MML
                 previous = std::ldexp(current, -xExponent);
                 current = next;
                 int shift = 0;
-                std::frexp(std::max(std::abs(previous), std::abs(current)), &shift);
+                static_cast<void>(std::frexp(std::max(std::abs(previous), std::abs(current)), &shift));
                 previous = std::ldexp(previous, -shift);
                 current = std::ldexp(current, -shift);
                 exponent += xExponent + shift;

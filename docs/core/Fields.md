@@ -71,7 +71,8 @@ class InverseRadialFieldSpher : public IScalarFunction<3> {
 
 ### Inverse Radial Force Fields
 
-Vector force fields **F = -∇(k/r) = k·r/|r|³** (e.g., gravitational or Coulomb force).
+Vector force fields **F = -∇(k/r) = k·r/|r|³** (e.g., gravitational or Coulomb force): attractive for k < 0,
+repulsive for k > 0.
 
 ```cpp
 // Free functions (static)
@@ -116,7 +117,7 @@ VectorN<Real, N> GradientCart(const IScalarFunction<N>& f, const VectorN<Real, N
 
 template<int N>
 VectorN<Real, N> GradientCart(const IScalarFunction<N>& f, const VectorN<Real, N>& pos, 
-                              int der_order);  // 1, 2, 4, 6, or 8 point formula
+                              int der_order);  // 1, 2, 4, 6, or 8 point formula with a fixed step
 
 // Spherical coordinates (r, θ, φ)
 VectorN<Real, 3> GradientSpher(const IScalarFunction<3>& f, const VectorN<Real, 3>& pos);
@@ -358,10 +359,10 @@ Vec3Cart earthSurface(6.371e6, 0.0, 0.0);
 Real phi = potential(earthSurface);  // ~-6.26×10⁷ J/kg
 
 // Verify F = -∇φ
-InverseRadialForceFieldCart force(k);
+InverseRadialForceFieldCart force(-GM);
 Vec3Cart gradPhi = GradientCart<3>(potential, pos);
 Vec3Cart F = force(pos);
-// gradPhi and F should match (up to sign)
+// F equals -gradPhi
 
 // Conservative field check
 Vec3Cart curl = VectorFieldOperations::CurlCart(field, pos);

@@ -621,9 +621,10 @@ VectorFunction<3> F([](const VectorN<Real, 3>& v) {
 });
 
 // ∫∫_S F·n dS (flux through surface)
-// Parameters: field, surface, u_min, u_max, v_min, v_max, numU, numV
-Real flux = SurfaceIntegration::SurfaceIntegral(F, sphere, 
-    0.0, Constants::PI, 0.0, 2*Constants::PI, 30, 30);
+// Parameters: field, surface, u_min, u_max, v_min, v_max, optional precision
+Real flux = SurfaceIntegration::SurfaceIntegral(F, sphere,
+    0.0, Constants::PI, 0.0, 2*Constants::PI);
+// Two integers instead of the precision, such as 30, 30, select the midpoint rule on that grid
 // Gauss's theorem: flux = ∫∫∫_V (∇·F) dV = 3 * (4/3)πr³ = 4π for unit sphere
 ```
 
@@ -646,9 +647,9 @@ Real tri_flux = SurfaceIntegration::SurfaceIntegral(F, triangle, 0.001);
 
 ### Reference Frames
 
-**File**: `src/book/mpl/Mechanics/MovingFrames.h`
+**Location**: Companion book / MPL (`mpl/Mechanics/MovingFrames.h`)
 
-**Purpose**: Manage physical reference frames in the local MPL mechanics copy. MML core keeps the generic coordinate transformation primitives; moving/inertial/rotating frame models are physics concepts and now live in MPL.
+**Purpose**: Manage physical reference frames in MPL. MML core keeps the generic coordinate transformation primitives; moving/inertial/rotating frame models are physics concepts and live in MPL / the companion book repository.
 
 ##### ReferenceFrame3D
 
@@ -908,7 +909,7 @@ torus.GetSecondNormalFormCoefficients(u, w, L, M, N);
 // Gaussian curvature K = (LN - M²) / (EG - F²)
 Real K = torus.GaussianCurvature(u, w);
 
-// Mean curvature H = (EN + GL - 2FM) / (2(EG - F²))
+// Mean curvature H = -(EN + GL - 2FM) / (2(EG - F²)), positive for a sphere
 Real H = torus.MeanCurvature(u, w);
 
 // Principal curvatures k₁, k₂ where K = k₁k₂ and H = (k₁+k₂)/2
@@ -1436,3 +1437,15 @@ All operations:
 
 *Last Updated: June 21, 2025*  
 *MML Version: 1.0*
+
+
+### Optional geometry extraction
+
+Lie groups, typed differential geometry/forms/frames, vector spaces, Rank1Tensor and
+Geodesic now live in private MML-Packages-Private `include/mml_ext/`. Their tests,
+docs and runnable examples moved intact; link `MML_Ext` and change includes to `mml_ext/`.
+The old Lie-only `base/Algebra_base.h` is named `base/LieGroups_base.h` there to preserve
+the existing finite/discrete aggregate. Both original guards are retained.
+Core retains `core/Fields/CoordinateSingularities.h`, legacy field calculus/MetricTensor,
+coordinate transformations, Curves/Surfaces, vector types and Tensor2–5. No forwarding shims.
+Run either receiving documentation app with `--geometry`; arithmetic extraction is not part of this batch.

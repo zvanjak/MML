@@ -50,6 +50,12 @@ namespace MML::MatrixAlg
 		if (tolerance < Magnitude{})
 			throw DomainError("RankGaussian tolerance must be nonnegative");
 
+		// The tolerance is relative to the largest entry: the rank does not depend on the units
+		Magnitude largest{};
+		for (int row = 0; row < matrix.rows(); ++row)
+			for (int col = 0; col < matrix.cols(); ++col)
+				largest = std::max(largest, static_cast<Magnitude>(std::abs(matrix(row, col))));
+		tolerance *= largest;
 		Matrix<Scalar> echelon = matrix;
 		int pivotRow = 0;
 		for (int col = 0; col < echelon.cols() && pivotRow < echelon.rows(); ++col)
@@ -120,7 +126,7 @@ namespace MML::MatrixAlg
 			}
 		int scaleExponent = 0;
 		if (largest != Magnitude{})
-			std::frexp(largest, &scaleExponent);
+			static_cast<void>(std::frexp(largest, &scaleExponent));
 		Matrix<Scalar> normalized(size, size);
 		for (int row = 0; row < size; ++row)
 			for (int col = 0; col < size; ++col) {

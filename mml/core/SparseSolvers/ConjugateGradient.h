@@ -98,6 +98,8 @@ public:
 			}
 
 			T previousRnorm = T(0), previousZnorm = T(0), previousRz = T(0);
+			T restartRnorm = rnorm; // True residual at the last (re)start
+			bool startDirection = true;
 
 			// Main CG iteration
 			for (int iter = 1; iter <= config_.maxIterations; ++iter) {
@@ -112,8 +114,9 @@ public:
 					return result;
 				}
 				const T rz = NormalizedDot(r, rnorm, z, znorm);
-				if (iter == 1) {
+				if (startDirection) {
 					p = z;
+					startDirection = false;
 				} else {
 					const T beta = (rnorm / previousRnorm) * (znorm / previousZnorm) * (rz / previousRz);
 					for (int i = 0; i < n; ++i)
@@ -170,6 +173,13 @@ public:
 				axpy(-alpha, Ap, r);
 
 				rnorm = norm2(r);
+				const bool recursivelyConverged = this->checkConvergence(rnorm, bnorm);
+				if (recursivelyConverged) {
+					// The recursive residual collects rounding errors, above all from a distant initial
+					// guess: accept only the true one, and otherwise restart from it while that helps.
+					r = residual(A, x, b);
+					rnorm = norm2(r);
+				}
 				this->reportProgress(iter, rnorm);
 
 				// Check convergence
@@ -180,6 +190,18 @@ public:
 					result.relativeResidual = rnorm / bnorm;
 					result.error_message = "Converged";
 					return result;
+				}
+				if (recursivelyConverged) {
+					if (!(rnorm < restartRnorm / T(2))) {
+						result.status = AlgorithmStatus::Stalled;
+						result.iterations_used = iter;
+						result.residualNorm = rnorm;
+						result.relativeResidual = rnorm / bnorm;
+						result.error_message = "CG stalled: the true residual does not reach the tolerance";
+						return result;
+					}
+					restartRnorm = rnorm;
+					startDirection = true;
 				}
 
 			}
@@ -202,18 +224,11 @@ private:
 	}
 
     static bool isPositiveDefinite(const SparseMatrixCSR<T>& A) {
-        T matrixScale = T(0);
-        for (const T value : A.values()) {
-            matrixScale = std::max(matrixScale, std::abs(value));
-        }
-
-        const T symmetryTolerance = PrecisionValues<T>::SqrtEps * matrixScale;
-        if (!A.IsSymmetric(symmetryTolerance)) {
+        if (!A.IsSymmetric(PrecisionValues<T>::SqrtEps)) { // The tolerance is relative to the matrix
             return false;
         }
 
         const int n = A.rows();
-        const T pivotTolerance = PrecisionValues<T>::RoundoffZeroThreshold * matrixScale;
 				std::vector<Vector<T>> lower(n, Vector<T>(n, T(0)));
 
 				for (int i = 0; i < n; ++i) {
@@ -224,7 +239,8 @@ private:
                 }
 
                 if (i == j) {
-                    if (!(value > pivotTolerance)) {
+                    // Relative to its own diagonal element, so rows in different units are fine
+                    if (!(value > PrecisionValues<T>::RoundoffZeroThreshold * A(i, i))) {
                         return false;
                     }
                     lower[i][j] = std::sqrt(value);

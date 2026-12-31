@@ -184,8 +184,9 @@ namespace MML::Tests::Core::CurveSurfaceContracts
 		Curves::Circle2DCurvePolar circle(2, Pnt2Cart{center, 0});
 		const Real t = Constants::PI + offset;
 		const auto tangent = circle.getTangent(t);
-		CHECK(std::abs(tangent[0] + 2 * std::sin(t)) < TOL(1e-6, 1e-3));
-		CHECK(std::abs(tangent[1] - 2 * std::cos(t)) < TOL(1e-6, 1e-3));
+		// At the origin the coordinates themselves have lost their digits by cancellation
+		CHECK(std::abs(tangent[0] + 2 * std::sin(t)) < TOL(1e-6, 5e-3));
+		CHECK(std::abs(tangent[1] - 2 * std::cos(t)) < TOL(1e-6, 5e-3));
 		CHECK(std::abs(circle.getCurvature(t) * 2 - 1) < TOL(1e-5, 1e-2));
 	}
 
@@ -198,11 +199,11 @@ namespace MML::Tests::Core::CurveSurfaceContracts
 		CHECK(sphere.isRegular(u, w));
 		CHECK(std::abs(sphere.Normal(u, w).NormL2() - 1) < Precision::RoundoffZeroThreshold);
 		CHECK(std::abs(sphere.GaussianCurvature(u, w) * radius * radius - 1) < TOL(1e-5, 1e-2));
-		CHECK(std::abs(sphere.MeanCurvature(u, w) * radius + 1) < TOL(1e-5, 1e-2));
+		CHECK(std::abs(sphere.MeanCurvature(u, w) * radius - 1) < TOL(1e-5, 1e-2));
 		Real k1, k2;
 		sphere.PrincipalCurvatures(u, w, k1, k2);
-		CHECK(std::abs(k1 * radius + 1) < TOL(1e-5, 1e-2));
-		CHECK(std::abs(k2 * radius + 1) < TOL(1e-5, 1e-2));
+		CHECK(std::abs(k1 * radius - 1) < TOL(1e-5, 1e-2));
+		CHECK(std::abs(k2 * radius - 1) < TOL(1e-5, 1e-2));
 		Vec3Cart d1, d2;
 		sphere.PrincipalDirections(u, w, d1, d2);
 		CHECK(std::abs(d1.NormL2() - 1) < Precision::RoundoffZeroThreshold);
@@ -232,14 +233,14 @@ namespace MML::Tests::Core::CurveSurfaceContracts
 		const Real derivativeBudget = Precision::RoundoffZeroThreshold * (a / b + b / a);
 		Real k1, k2;
 		patch.PrincipalCurvatures(0, 0, k1, k2);
-		CHECK(std::abs(k1 * scale - 3) < derivativeBudget);
-		CHECK(std::abs(k2 * scale - 2) < derivativeBudget);
+		CHECK(std::abs(k1 * scale + 2) < derivativeBudget);
+		CHECK(std::abs(k2 * scale + 3) < derivativeBudget);
 		CHECK(std::abs(patch.GaussianCurvature(0, 0) * scale * scale - 6) < derivativeBudget);
-		CHECK(std::abs(patch.MeanCurvature(0, 0) * scale - Real(2.5)) < derivativeBudget);
+		CHECK(std::abs(patch.MeanCurvature(0, 0) * scale + Real(2.5)) < derivativeBudget);
 		Vec3Cart first, second;
 		patch.PrincipalDirections(0, 0, first, second);
-		CHECK(std::abs(std::abs(first[1]) - 1) < Precision::RoundoffZeroThreshold);
-		CHECK(std::abs(std::abs(second[0]) - 1) < Precision::RoundoffZeroThreshold);
+		CHECK(std::abs(std::abs(first[0]) - 1) < Precision::RoundoffZeroThreshold);
+		CHECK(std::abs(std::abs(second[1]) - 1) < Precision::RoundoffZeroThreshold);
 	}
 
 	TEST_CASE("Polar curves retain analytic derivative dispatch at seams", "[geometry-contract][curves]")

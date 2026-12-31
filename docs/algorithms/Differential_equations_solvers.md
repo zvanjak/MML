@@ -152,7 +152,8 @@ LU factorization. DAE BE/BDF2/BDF4, adaptive BE, and Radau IIA all use this shar
 policy. Back-substitutions reuse the factorization while residual contraction is
 good. A fresh Jacobian and LU are computed when the residual reduction factor is
 at least `Precision::NewtonRefreshRatio`, or the observed rate predicts that the
-remaining Newton iterations cannot reach `newton_tol`.
+remaining Newton iterations cannot reach `newton_tol`. The tolerance is relative to the
+terms of the implicit equation, so solutions of size 1e-9 or 1e9 are treated alike.
 
 No LU is carried into another step, rejected retry, adaptive substep, or changed
 BDF coefficient. Radau retains the full coupled stage matrix; freezing it during
@@ -261,6 +262,14 @@ that is Increasing forward is Decreasing backward. Events in a step are selected
 in traversal order; stop, continue, and restart work in either direction, with
 DAE algebraic consistency restored after restart. A root at the accepted endpoint
 also triggers; a processed root is not immediately retriggered after restart.
+
+Event functions are also checked inside each step, so a function that crosses zero
+twice in a step gives both events. Two crossings much closer together than the step
+can still be missed. The event tolerance is an accuracy of the *time*, whatever the
+size of the event function. Events closer together than that are simultaneous: all
+their handlers run before the integration restarts, and a `Stop` ends it. When
+restarts pile up at one moment, as for a ball that comes to rest after infinitely
+many bounces, the integration ends there with `AlgorithmStatus::Stalled`.
 
 Newton retries halve the magnitude without changing direction. BDF2 uses signed
 current and previous steps; their positive ratio determines its variable-step
@@ -380,7 +389,7 @@ where α is selected for the method order and β supplies PI damping
 
 `DormandPrince8_Stepper` implements DOP853's seventh-order continuous extension. It evaluates the endpoint derivative and three interpolation-only stages after an accepted step, then caches seven coefficient vectors. Repeated queries require no derivative evaluations.
 
-Other adaptive steppers use the shared cubic Hermite fallback based on endpoint states and derivatives. All interpolation paths preserve accepted-step endpoints exactly, support positive and negative steps, clamp out-of-range queries to the nearest endpoint, and are invalidated by a stepper reset.
+`CashKarp_Stepper` and the Bulirsch-Stoer steppers compute an interior state with a shorter step from the start of the accepted step, because cubic interpolation cannot follow their long steps. Each output time inside a step therefore costs additional derivative evaluations, which `takeInterpolationEvaluations()` reports and the integrators add to their statistics. All interpolation paths preserve accepted-step endpoints exactly, support positive and negative steps, clamp out-of-range queries to the nearest endpoint, and are invalidated by a stepper reset.
 
 ### Symplectic Integrators
 
@@ -460,8 +469,18 @@ public:
         Vector<Real>& x_out,             // OUTPUT: New state
         Vector<Real>& x_err_out          // OUTPUT: Error estimate (if available)
     ) const = 0;
+
+    // Same step, using work vectors owned by the caller. Optional to override;
+    // the default calls calcStep().
+    virtual void calcStepWithWorkspace(
+        /* same parameters, then */
+        std::vector<Vector<Real>>& workspace
+    ) const;
 };
 ```
+
+`ODESystemFixedStepSolver` keeps one workspace per solution, so the built-in calculators do not
+allocate memory on every step. A custom calculator only has to implement `calcStep()`.
 
 ---
 

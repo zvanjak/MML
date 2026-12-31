@@ -1079,7 +1079,7 @@ void Docs_Demo_SystemsApiContinuous()
 	Vector<Real> duffingDerivative(3);
 	duffing.derivs(0, Vector<Real>{1, 0, 0}, duffingDerivative);
 	std::cout << "Duffing phase rate: " << duffingDerivative[2] << "\n";
-	std::cout << "Current autonomy metadata: " << duffing.isAutonomous() << "\n";
+	std::cout << "Autonomous: " << duffing.isAutonomous() << "\n";
 
 	ChuaCircuit chua(15.6, 28, -1.143, -0.714);
 	Vector<Real> chuaDerivative(3);
@@ -1095,7 +1095,7 @@ void Docs_Demo_SystemsApiContinuous()
 	HenonHeilesSystem hamiltonian;
 	auto state = hamiltonian.getDefaultInitialCondition();
 	std::cout << hamiltonian.getInvariantName(0) << ": " << hamiltonian.computeInvariant(0, state) << "\n";
-	std::cout << "Independent E parameter: " << hamiltonian.getParam(0) << "\n";
+	std::cout << "Parameter E: " << hamiltonian.getParam(0) << "\n";
 	DoublePendulumSystem pendulum;
 	std::cout << "Pendulum energy: " << pendulum.computeInvariant(0, pendulum.getDefaultInitialCondition()) << "\n";
 	if (!std::isfinite(hamiltonian.computeInvariant(0, state)) ||

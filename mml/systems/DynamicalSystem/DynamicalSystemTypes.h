@@ -97,7 +97,7 @@ namespace MML::Systems
 		Type maxExponent = Type(0);						///< Largest exponent (λ₁)
 		Type sum = Type(0);										///< Sum of all exponents
 		Type kaplanYorkeDimension = Type(0);	///< Kaplan-Yorke dimension
-		bool isChaotic = false;							///< Positive-growth heuristic using Precision::LyapunovChaosThreshold
+		bool isChaotic = false;							///< Heuristic: maxExponent exceeds Precision::LyapunovChaosThreshold and growth continues in the second half
 		int numOrthonormalizations = 0; ///< Number of QR steps performed
 		Type totalTime = Type(0);							///< Total integration time
 		int function_evaluations = 0; ///< Direct trajectory RHS calls, including rejected QR trials; excludes calls inside Jacobians

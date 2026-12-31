@@ -67,13 +67,15 @@ namespace MML
 			if (_m == 0 || _n == 0)
 				throw MatrixDimensionError("QRSolver: Matrix must be non-empty", _m, _n, -1, -1);
 
-			RealType matrixScale = 0;
+			// Reflections keep the norm of a column, so each column is compared with its own scale:
+			// columns in different units (powers of a large x, for example) are not dependent
+			std::vector<RealType> columnScales(_n);
 			for (int row = 0; row < _m; ++row)
 				for (int col = 0; col < _n; ++col) {
 					const RealType magnitude = std::abs(a(row, col));
 					if (!std::isfinite(magnitude))
 						throw MatrixNumericalError("QRSolver: non-finite input matrix");
-					matrixScale = std::max(matrixScale, magnitude);
+					columnScales[col] = std::max(columnScales[col], magnitude);
 				}
 
 			// Perform Householder reduction
@@ -86,7 +88,7 @@ namespace MML
 				for (int i = k; i < _m; i++)
 					scale = std::max(scale, std::abs(_qr[i][k]));
 
-				if (IsNegligibleRelativeTo(scale, matrixScale,
+				if (IsNegligibleRelativeTo(scale, columnScales[k],
 						PrecisionValues<RealType>::Eps * _m))
 				{
 					_sing = true;
@@ -128,7 +130,7 @@ namespace MML
 			if (_m == _n)
 			{
 				_d[_n - 1] = _qr[_n - 1][_n - 1];
-				if (IsNegligibleRelativeTo(std::abs(_d[_n - 1]), matrixScale,
+				if (IsNegligibleRelativeTo(std::abs(_d[_n - 1]), columnScales[_n - 1],
 						PrecisionValues<RealType>::Eps * _n))
 					_sing = true;
 			}

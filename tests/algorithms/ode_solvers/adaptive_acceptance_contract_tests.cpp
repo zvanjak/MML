@@ -4,6 +4,7 @@
 
 #ifndef MML_SINGLE_HEADER_INCLUDE
 #include <mml/algorithms/ODESolvers/ODESolverAdaptive.h>
+#include <mml/base/ODESystem.h>
 #endif
 
 #include <algorithm>
@@ -142,6 +143,34 @@ TEST_CASE("Adaptive RK error scales retain history and resolve higher-order endp
 		CHECK_THROWS_AS(ODEStepperDetail::RKErrorScale(0, 0, Real(0.125), invalid), ODESolverError);
 	CHECK_THROWS_AS(ODEStepperDetail::RKErrorScale(std::numeric_limits<Real>::max(),
 		std::numeric_limits<Real>::max(), 1, 0), ODESolverError);
+}
+
+TEST_CASE("Rounding noise in a component at zero does not force tiny steps", "[ode-acceptance]") {
+	// The second component is the difference of two equal terms: rounding noise around zero.
+	ODESystem system(2, [](Real, const Vector<Real>& x, Vector<Real>& dxdt) {
+		dxdt[0] = 1;
+		dxdt[1] = std::sin(x[0]) * std::cos(x[0]) - std::sin(2 * x[0]) / 2;
+	});
+	ForEachStepper([&]<class Stepper>(const char* name) {
+		INFO(name);
+		ODEAdaptiveIntegrator<Stepper> integrator(system);
+		const auto solution = integrator.integrate(Vector<Real>{0, 0}, 0, 10, 10);
+		CHECK(IsWithinAbs(solution.getXValuesAtEnd()[1], Real(0), Precision::ODEDefaultTolerance));
+		CHECK(integrator.getStatistics().totalFuncEvals < 20000);
+	});
+}
+
+TEST_CASE("Small values keep their relative accuracy at coarse tolerances", "[ode-acceptance]") {
+	if constexpr (!std::is_same_v<Real, float>) {
+		const Real size = Real(1e-10);	// an atom in meters
+		ODESystem system(2, [](Real, const Vector<Real>& x, Vector<Real>& dxdt) { dxdt[0] = x[1]; dxdt[1] = -x[0]; });
+		ForEachStepper([&]<class Stepper>(const char* name) {
+			INFO(name);
+			ODEAdaptiveIntegrator<Stepper> integrator(system);
+			const auto solution = integrator.integrate(Vector<Real>{size, 0}, 0, 10, 10, Real(1e-6));
+			CHECK(IsWithinAbs(solution.getXValuesAtEnd()[0] / size, std::cos(Real(10)), Real(1e-4)));
+		});
+	}
 }
 
 TEST_CASE("Adaptive steppers accept quadratic emergence from a stationary zero", "[ode-acceptance]") {

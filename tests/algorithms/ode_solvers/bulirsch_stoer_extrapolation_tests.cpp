@@ -332,6 +332,7 @@ TEMPLATE_TEST_CASE("Bulirsch Stoer rejection preserves accepted caches and accou
 		stepper.interpolate(times[0]), stepper.interpolate(times[1]), stepper.interpolate(times[2])
 	}};
 
+	stepper.takeInterpolationEvaluations();
 	system.evaluations = 0;
 	const auto rejected = stepper.doStep(Real(0.5), state, derivative, 16, Precision::StrictTolerance);
 	REQUIRE_FALSE(rejected.accepted);
@@ -357,7 +358,10 @@ TEMPLATE_TEST_CASE("Bulirsch Stoer rejection preserves accepted caches and accou
 	const auto reused = stepper.doStep(Real(0.5), state, derivative, Real(-0.25), 1);
 	REQUIRE(reused.accepted);
 	CHECK(reused.funcEvals == 7);
-	CHECK(system.evaluations == expectedEvaluations + reused.funcEvals);
+	// The state inside the step is recomputed from the right-hand side, which is counted separately
+	const int interpolationEvaluations = stepper.takeInterpolationEvaluations();
+	CHECK(interpolationEvaluations > 0);
+	CHECK(system.evaluations == expectedEvaluations + reused.funcEvals + interpolationEvaluations);
 	for (int component = 0; component < system.getDim(); ++component) {
 		const Real expected = savedState[component] * TwoColumnGrowth(Real(-0.25));
 		CHECK_THAT(state[component], WithinAbs(expected, Precision::RoundoffZeroThreshold * std::abs(expected)));

@@ -317,7 +317,7 @@ public:
     
     // Curvatures
     Real GaussianCurvature(Real u, Real v);   ///< K = (LN - M²) / (EG - F²)
-    Real MeanCurvature(Real u, Real v);       ///< H = (EN + GL - 2FM) / (2(EG - F²))
+    Real MeanCurvature(Real u, Real v);       ///< H = -(EN + GL - 2FM) / (2(EG - F²))
     void PrincipalCurvatures(Real u, Real v, Real& k1, Real& k2);
     void PrincipalDirections(Real u, Real v, VectorN<Real,3>& d1, VectorN<Real,3>& d2);
     
@@ -422,7 +422,7 @@ Real H = sphere._surface.MeanCurvature(u, v);
 
 std::cout << "Sphere at (u,v)=(" << u << "," << v << "):\n";
 std::cout << "  Gaussian curvature K = " << K << " (expected: 1.0)\n";
-std::cout << "  Mean curvature H = " << H << " (expected: -1.0)\n";
+std::cout << "  Mean curvature H = " << H << " (expected: 1.0)\n";
 ```
 
 ### Testing Minimal Surfaces
@@ -567,7 +567,7 @@ For a parametric surface **r**(u,v):
 
 **Curvatures**:
 - Gaussian: K = (LN - M²) / (EG - F²)
-- Mean: H = (EN + GL - 2FM) / (2(EG - F²))
+- Mean: H = -(EN + GL - 2FM) / (2(EG - F²))
 - Principal: k₁, k₂ = H ± √(H² - K)
 
 ---

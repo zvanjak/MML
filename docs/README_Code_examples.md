@@ -588,13 +588,13 @@ for (const auto& fp : fixedPoints)
 Vector<Real> x0 = lorenz.getDefaultInitialCondition();
 auto lyap = LyapunovAnalyzer::Compute(lorenz, x0, 500.0, 1.0, 0.01);
 std::cout << "Max exponent: " << lyap.maxExponent
-          << (lyap.maxExponent > 0 ? " (CHAOS!)" : "") << std::endl;
+          << (lyap.isChaotic ? " (CHAOS!)" : "") << std::endl;
 std::cout << "Kaplan-Yorke dimension: " << lyap.kaplanYorkeDimension << std::endl;
 
 // BIFURCATION ANALYSIS — route to chaos via parameter sweeps
 auto bifurcation = BifurcationAnalyzer::Sweep(
-    lorenz, 1 /*rho*/, 20.0, 30.0, 6, Vector<Real>{1.0, 1.0, 1.0}, 2, 50.0, 20.0, 0.01);
-// Reveals: rho < 24 periodic → period-doubling cascade → rho ≈ 24.74 chaos onset
+    lorenz, 1 /*rho*/, 10.0, 30.0, 5, Vector<Real>{1.0, 1.0, 1.0}, 2, 100.0, 20.0, 0.01);
+// One value at rho = 10, 15 and 20, where the solution comes to rest; many at 25 and 30: chaos
 ```
 
 > See [Dynamical Systems](systems/) for fixed-point classification, Lyapunov spectra, and bifurcation analysis.

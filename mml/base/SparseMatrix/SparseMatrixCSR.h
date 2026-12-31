@@ -385,6 +385,9 @@ namespace MML::SparseMatrix
         
         /// @brief Get diagonal element
         T diagonal(int i) const {
+            if (i < 0 || i >= std::min(rows_, cols_)) {
+                throw MatrixAccessBoundsError("SparseMatrixCSR::diagonal - index out of bounds", i, i, rows_, cols_);
+            }
             for (int k = row_pointers_[i]; k < row_pointers_[i + 1]; ++k) {
                 if (col_indices_[k] == i) {
                     return values_[k];
@@ -421,6 +424,7 @@ namespace MML::SparseMatrix
                 for (int k = row_pointers_[i]; k < row_pointers_[i + 1]; ++k) {
                     row_sum += std::abs(values_[k]);
                 }
+                if (row_sum != row_sum) return row_sum; // NaN
                 max_sum = std::max(max_sum, row_sum);
             }
             return max_sum;
@@ -435,6 +439,8 @@ namespace MML::SparseMatrix
                     col_sums[col_indices_[k]] += std::abs(values_[k]);
                 }
             }
+            for (const auto& sum : col_sums)
+                if (sum != sum) return sum; // NaN
             return *std::max_element(col_sums.begin(), col_sums.end());
         }
         
@@ -459,17 +465,24 @@ namespace MML::SparseMatrix
         }
         
         /// @brief Check if matrix is symmetric (pattern AND values); tolerance is a real magnitude
+        /// @param tol Allowed |a_ij - a_ji| relative to the largest magnitude in row i or row j,
+        ///            whichever is smaller. The units of the matrix therefore do not matter.
         bool IsSymmetric(SymmetryTolerance tol = PrecisionValues<SymmetryTolerance>::IsMatrixSymmetricTolerance) const {
             if (!IsSquare()) return false;
             
+            std::vector<SymmetryTolerance> rowMax(rows_, SymmetryTolerance(0));
+            for (int i = 0; i < rows_; ++i)
+                for (int k = row_pointers_[i]; k < row_pointers_[i + 1]; ++k)
+                    rowMax[i] = std::max(rowMax[i], static_cast<SymmetryTolerance>(std::abs(values_[k])));
+
             for (int i = 0; i < rows_; ++i) {
                 for (int k = row_pointers_[i]; k < row_pointers_[i + 1]; ++k) {
                     int j = col_indices_[k];
                     T a_ij = values_[k];
                     T a_ji = (*this)(j, i);
+                    if (a_ij == a_ji) continue;
                     const SymmetryTolerance difference = static_cast<SymmetryTolerance>(std::abs(a_ij - a_ji));
-                    const SymmetryTolerance magnitude = static_cast<SymmetryTolerance>(std::abs(a_ij));
-                    if (difference > tol * (magnitude + SymmetryTolerance(1))) {
+                    if (!(difference <= tol * std::min(rowMax[i], rowMax[j]))) { // also for NaN
                         return false;
                     }
                 }

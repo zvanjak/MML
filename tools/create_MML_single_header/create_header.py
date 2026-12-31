@@ -63,17 +63,12 @@ listFiles = [
     "mml/base/StandardFunctions.h",
     "mml/base/SpecialFunctions.h",
 
-    # Number theory, exact rationals, combinatorics (NumberTheory before Rational before Combinatorics)
-    "mml/base/NumberTheory.h",
-    "mml/base/Rational.h",
-    "mml/base/Combinatorics.h",
 
     # Linear algebra - Vectors FIRST (needed by ITensor, IParametrized, Geometry, etc.)
     "mml/base/Vector/Vector.h",
     "mml/base/Vector/VectorN.h",
 
     # Typed geometry frame tags (needed by rank-1 tensor aliases)
-    "mml/base/DifferentialGeometry/FrameTags.h",
 
     # IParametrized needs Vector (but not VectorN)
     "mml/interfaces/IParametrized.h",
@@ -104,10 +99,6 @@ listFiles = [
     "mml/base/SparseMatrix/SparseMatrix.h",
 
     # Typed rank-1 tensor and typed geometry primitives
-    "mml/base/Tensor/Rank1Tensor.h",
-    "mml/base/DifferentialGeometry/Point.h",
-    "mml/base/DifferentialGeometry/DifferentialForm.h",
-    "mml/base/DifferentialGeometry/Hodge.h",
 
     # ITensor interface (needs VectorN)
     "mml/interfaces/ITensor.h",
@@ -131,7 +122,6 @@ listFiles = [
 
     # Interfaces dependent on base objects
     "mml/interfaces/IFunction.h",
-    "mml/base/DifferentialGeometry/TypedFields.h",
     "mml/interfaces/IComplexFunction.h",
     "mml/interfaces/IODESystem.h",
     "mml/interfaces/IODESystemWithEvents.h",
@@ -165,10 +155,6 @@ listFiles = [
     "mml/base/Quaternions.h",
 
     # Geometry Lie groups depend on fixed-size vectors/matrices and quaternions
-    "mml/base/Algebra/LieGroups/SO2.h",
-    "mml/base/Algebra/LieGroups/SO3.h",
-    "mml/base/Algebra/LieGroups/SE2.h",
-    "mml/base/Algebra/LieGroups/SE3.h",
 
     # Polynomials
     "mml/base/Polynom.h",
@@ -219,9 +205,6 @@ listFiles = [
     "mml/base/ODESystemSolution.h",
     "mml/base/DAESystem.h",
 
-    # Graph
-    "mml/base/Graph.h",
-
     # Chebyshev approximation
     "mml/base/ChebyshevApproximation.h",
 
@@ -236,7 +219,6 @@ listFiles = [
     "mml/core/LinAlgEqSolvers/LinAlgDirect.h",
     "mml/algorithms/MatrixAlg/MatrixInversion.h",
     "mml/algorithms/MatrixSingularity.h",
-    "mml/core/DifferentialGeometry/Metric.h",
     "mml/core/LinAlgEqSolvers/LinAlgQR.h",
     "mml/core/LinAlgEqSolvers/LinAlgSVD.h",
     "mml/core/LinAlgEqSolvers/LinAlgComplexSVD.h",
@@ -251,22 +233,16 @@ listFiles = [
     "mml/core/SparseSolvers/IterativeSolvers.h",
 
     # Vector spaces - Individual components (in VectorSpaces/ subfolder)
-    "mml/core/VectorSpaces/Basis.h",
-    "mml/core/VectorSpaces/Subspace.h",
-    "mml/core/VectorSpaces/LinearMap.h",
-    "mml/core/VectorSpaces/DualSpace.h",
-    "mml/core/VectorSpaces/InnerProductSpace.h",
-    "mml/core/VectorSpaces/AffineSpace.h",
-    # [AGGREGATE] "mml/core/VectorSpaces.h",  # Includes VectorSpaces/* headers above
 
     # Richardson extrapolation and coordinate singularities
     "mml/base/RichardsonExtrapolation.h",
-    "mml/core/DifferentialGeometry/CoordinateSingularities.h",
+    "mml/core/Fields/CoordinateSingularities.h",
 
     # Derivation - Individual components (in Derivation/ subfolder)
     # [AGGREGATE] "mml/core/Derivation.h",  # Only includes Derivation/* headers below
     "mml/core/Derivation/DerivationBase.h",
     "mml/core/Derivation/FirstDerivativeStencil.h",
+    "mml/core/Derivation/AdaptiveDerivative.h",
     "mml/core/Derivation/DerivationRealFunction.h",
     "mml/core/Derivation/DerivationScalarFunction.h",
     "mml/core/Derivation/DerivationVectorFunction.h",
@@ -297,6 +273,7 @@ listFiles = [
     "mml/core/Integration/IntegrationImproper.h",
     "mml/core/Integration/Integration2DAdaptive.h",
     "mml/core/Integration/Integration3DAdaptive.h",
+    "mml/core/Integration/NodeDerivative.h",
     "mml/core/Integration/PathIntegration.h",
     "mml/core/Integration/SurfaceIntegration.h",
     "mml/core/Integration/MonteCarloIntegration.h",
@@ -307,12 +284,9 @@ listFiles = [
     "mml/core/FunctionHelpers.h",
     "mml/core/CoordTransf/CoordTransfBase.h",
     "mml/core/MetricTensor.h",
-    "mml/core/DifferentialGeometry/MetricAdapters.h",
     "mml/core/Fields/FieldOperationsCommon.h",
     "mml/core/Fields/ScalarFieldOperations.h",
     "mml/core/Fields/VectorFieldOperations.h",
-    "mml/core/DifferentialGeometry/FieldOperations.h",
-    "mml/core/DifferentialGeometry/FormIntegration.h",
     "mml/core/Fields/Fields.h",
 
     # Coordinate transformations - CoordTransfBase.h is emitted before MetricTensor.h
@@ -320,16 +294,12 @@ listFiles = [
     "mml/core/CoordTransf/CoordTransf3D.h",
     "mml/core/CoordTransf/CoordTransfSpherical.h",
     "mml/core/CoordTransf/CoordTransfCylindrical.h",
-    "mml/core/DifferentialGeometry/CoordinateMap.h",
-    "mml/core/DifferentialGeometry/Chart.h",
-    "mml/core/DifferentialGeometry/Atlas.h",
 
     # Field operations, curves, surfaces
     # Standard primitives and geometry operations only; showcase catalogs live in test_data/.
     "mml/core/detail/GeometryChecks.h",
     "mml/core/Curves.h",
     "mml/core/Surfaces.h",
-    "mml/core/DifferentialGeometry/Frames.h",
     "mml/core/Derivation/ADAdapters.h",
     "mml/core/Fields/TensorFieldAdapters.h",
 
@@ -393,6 +363,7 @@ listFiles = [
     "mml/algorithms/ODESolvers/ODESolverAdaptive.h",
     "mml/algorithms/ImplicitNewtonMatrix.h",
     "mml/algorithms/ODESolvers/ODESolverStiff.h",
+    "mml/algorithms/ODESolvers/EventLocation.h",
     "mml/algorithms/ODESolvers/ODESolverEventDetection.h",
     "mml/algorithms/ODESolvers/BVPShootingMethod.h",
 
@@ -410,8 +381,6 @@ listFiles = [
     "mml/algorithms/DAESolvers/DAEEventDetection.h",
 
     # Geodesic helpers depend on metric tensors and ODE fixed-step solvers
-    "mml/core/DifferentialGeometry/InducedMetric.h",
-    "mml/algorithms/Geodesic.h",
 
     # Statistics core
     "mml/algorithms/Statistics.h",
@@ -434,11 +403,6 @@ listFiles = [
     "mml/algorithms/Optimization/Constraints/BoxConstrainedPowell.h",
     "mml/algorithms/Optimization/Constraints/ProjectedGradient.h",
     "mml/algorithms/Optimization/Constraints/AugmentedLagrangian.h",
-    "mml/algorithms/Optimization/LP/LPTypes.h",
-    "mml/algorithms/Optimization/LP/LinearProgram.h",
-    "mml/algorithms/Optimization/LP/SimplexTableau.h",
-    "mml/algorithms/Optimization/LP/SimplexSolver.h",
-    "mml/algorithms/Optimization/LP/LPSolvers.h",
 
     # Function analysis
     "mml/algorithms/Analyzers/FunctionsAnalyzer.h",
@@ -450,15 +414,6 @@ listFiles = [
     "mml/algorithms/Fourier/FourierRealFFT.h",
     "mml/algorithms/Fourier/FourierSpectrum.h",
     "mml/algorithms/Fourier/FourierWindowing.h",
-
-    # Graph algorithms
-    # [AGGREGATE] "mml/algorithms/GraphAlg.h"
-    "mml/algorithms/Graphs/detail/GraphAlgorithmUtils.h",
-    "mml/algorithms/Graphs/GraphTraversal.h",
-    "mml/algorithms/Graphs/GraphShortestPaths.h",
-    "mml/algorithms/Graphs/GraphStructure.h",
-    "mml/algorithms/Graphs/GraphFlow.h",
-    "mml/algorithms/Graphs/GraphSpanningTree.h",
 
     # Computational geometry - Individual components (in CompGeometry/ subfolder)
     # [AGGREGATE] "mml/algorithms/ComputationalGeometry.h",  # Only includes CompGeometry/* headers below

@@ -21,11 +21,13 @@
 #include <mml/base/Matrix/MatrixNM.h>
 
 #include <mml/core/Derivation.h>
+#include <mml/core/Derivation/AdaptiveDerivative.h>
 #include <mml/core/Derivation/DerivativeProviders.h>
 #include <mml/core/Derivation/DerivationTensorField.h>
 #include <mml/core/CoordTransf/CoordTransfBase.h>
 
 #include <cmath>
+#include <limits>
 #include <typeinfo>
 
 namespace MML
@@ -51,8 +53,9 @@ namespace MML
 	//
 	//   Covariant derivative:  ∇ⱼvⁱ = ∂vⁱ/∂qʲ + Γⁱⱼₖ vᵏ
 	//
-	//   Numerical diff:  All derivatives computed via NDer4 (4th-order central
-	//                    differences) unless analytic forms are provided.
+	//   Numerical diff:  Derivatives of the metric computed via NDer4 (4th-order central
+	//                    differences) unless analytic forms are provided. Derivatives of
+	//                    fields use differences that find their own step.
 	//
 	// See also: CoordTransf.h, FieldOperations.h
 	///////////////////////////////////////////////////////////////////////////////
@@ -236,21 +239,27 @@ namespace MML
 		/// @note Requires covariant metric storage. Singular matrices fail during inversion.
 		Real GetChristoffelSymbolSecondKindNumerical(int i, int j, int k, const VectorN<Real, N>& pos) const {
 			ValidateChristoffelArguments(i, j, k, pos);
-			const MetricTensorField<N>& g = *this;
-
-			// Γⁱⱼₖ = ½ gⁱˡ (∂ⱼgₗₖ + ∂ₖgₗⱼ - ∂ₗgⱼₖ)
-			// Need contravariant metric gⁱˡ to raise the index
 			const auto g_contravar = GetContravariantMetric(pos);
+
+			const auto alongJ = DerivativeAlongAxis<N>([&](const auto& x) {
+				VectorN<Real, N> row;
+				for (int l = 0; l < N; l++) row[l] = this->component(l, k, x);
+				return row;
+			}, j, pos);
+			const auto alongK = DerivativeAlongAxis<N>([&](const auto& x) {
+				VectorN<Real, N> row;
+				for (int l = 0; l < N; l++) row[l] = this->component(l, j, x);
+				return row;
+			}, k, pos);
 
 			Real gamma_ijk = 0.0;
 			for (int l = 0; l < N; l++)
 			{
-				Real coef1 = Derivation::NDer4Partial<N>(g, l, k, j, pos, nullptr);  // ∂ⱼgₗₖ
-				Real coef2 = Derivation::NDer4Partial<N>(g, l, j, k, pos, nullptr);  // ∂ₖgₗⱼ
-				Real coef3 = Derivation::NDer4Partial<N>(g, j, k, l, pos, nullptr);  // ∂ₗgⱼₖ
-
-				gamma_ijk += MML::Real(0.5) * g_contravar[i][l] * (coef1 + coef2 - coef3);
+				const Real alongL = g_contravar[i][l] == 0 ? Real(0) : DerivativeAlongAxis<1>(
+					[&](const auto& x) { return VectorN<Real, 1>{this->component(j, k, x)}; }, l, pos)[0];
+				gamma_ijk += MML::Real(0.5) * g_contravar[i][l] * (alongJ[l] + alongK[l] - alongL);
 			}
+
 			if (!std::isfinite(gamma_ijk))
 				throw DomainError("Numerical Christoffel calculation produced a non-finite coefficient");
 			return gamma_ijk;
@@ -348,11 +357,17 @@ namespace MML
 		/// @return Rank-2 covariant Einstein tensor
 		Tensor2<N> GetEinsteinTensor(const VectorN<Real, N>& pos) const
 		{
-			Tensor2<N> einstein(2, 0);
-
+			const Tensor2<N> ricci = GetRicciTensor(pos);
+			const MatrixNM<Real, N, N> inverse = GetContravariantMetric(pos);
+			Real ricciScalar = 0;
 			for (int mu = 0; mu < N; mu++)
 				for (int nu = 0; nu < N; nu++)
-					einstein(mu, nu) = GetEinsteinTensor(mu, nu, pos);
+					ricciScalar += inverse(mu, nu) * ricci(mu, nu);
+
+			Tensor2<N> einstein(2, 0);
+			for (int mu = 0; mu < N; mu++)
+				for (int nu = 0; nu < N; nu++)
+					einstein(mu, nu) = ricci(mu, nu) - ricciScalar * this->component(mu, nu, pos) / 2;
 
 			return einstein;
 		}
@@ -466,23 +481,32 @@ namespace MML
 				throw IndexError("Connection derivative index outside metric dimension");
 			if (const auto* provider = dynamic_cast<const IMetricJetProvider<N>*>(this))
 				return ConnectionFromJet(provider->EvaluateMetricJet(pos), i, j, k, derivIndex);
-			VectorN<Real, N> x = pos;
-			Real original = pos[derivIndex];
-			Real h = Derivation::ScaleStep(Derivation::NDer4_h, original);
+			return DerivativeAlongAxis<1>([&](const auto& x) {
+				return VectorN<Real, 1>{GetChristoffelSymbolSecondKind(i, j, k, x)};
+			}, derivIndex, pos)[0];
+		}
 
-			x[derivIndex] = original + h;
-			Real yh = GetChristoffelSymbolSecondKind(i, j, k, x);
-
-			x[derivIndex] = original - h;
-			Real ymh = GetChristoffelSymbolSecondKind(i, j, k, x);
-
-			x[derivIndex] = original + 2 * h;
-			Real y2h = GetChristoffelSymbolSecondKind(i, j, k, x);
-
-			x[derivIndex] = original - 2 * h;
-			Real ym2h = GetChristoffelSymbolSecondKind(i, j, k, x);
-
-			return (ym2h - y2h + 8 * (yh - ymh)) / (12 * h);
+		/// Partial derivatives of M values with a step that adapts to the metric, because the coordinates can have
+		/// any unit and a singularity can be near. Points where the metric is not defined are not used.
+		template<int M, class Function>
+		static VectorN<Real, M> DerivativeAlongAxis(Function&& values, int axis, const VectorN<Real, N>& pos) {
+			const auto fieldAxis = Derivation::FieldAxis::template Cartesian<N>(pos, axis);
+			const auto derivative = Derivation::AdaptiveFirstDerivative<M>([&](Real coordinate) {
+				auto moved = pos;
+				moved[axis] = coordinate;
+				try {
+					return VectorN<Real, M>(values(moved));
+				}
+				catch (const MMLException&) {
+					VectorN<Real, M> undefined;
+					for (int i = 0; i < M; ++i) undefined[i] = std::numeric_limits<Real>::quiet_NaN();
+					return undefined;
+				}
+			}, pos[axis], fieldAxis.scales, fieldAxis.limit).value;
+			for (int i = 0; i < M; ++i)
+				if (!std::isfinite(derivative[i]))
+					throw DomainError("Metric tensor - the derivative is not finite");
+			return derivative;
 		}
 	};
 

@@ -41,7 +41,6 @@ Current direct fixture exception:
 | Computational geometry | No shared test bed yet | None | Geometric configurations, expected intersections/hulls/triangulations/voronoi outputs | Current computational geometry tests are standalone | Candidate future package: `comp_geometry_test_bed.h` if repeated known geometries emerge across algorithms. |
 | Algebra / groups / finite fields | No shared test bed yet | None | Algebraic structures, Cayley tables, representation examples, known laws/properties | Finite/discrete tests moved to private MML_Ext; Lie/rigid-motion and shared field-matrix tests remain core | A shared bed may be useful only if examples repeat across multiple algebra modules. |
 | Coordinate systems, tensors, differential geometry | Parametric curve/surface and vector/scalar function beds cover part of this area | `parametric_curves_defs.h`, `parametric_surfaces_defs.h` | Known coordinate transforms, fields, forms, tensor identities, geometry reference values | Current tests are mostly standalone with some parametric-curve usage | Consider dedicated beds only when cases are reused across transform, field, tensor, and differential-geometry tests. |
-| Local MPL physics tests, including electromagnetism | No shared test bed yet | None | Analytic field configurations, potentials, flux/circulation reference values | Current tests under `src/book/mpl_tests` are standalone | Candidate future bed if multiple physics modules share the same analytic configurations. |
 
 ## Coverage Priorities
 

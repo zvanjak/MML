@@ -67,8 +67,16 @@ namespace MML::Systems
 			return "x";
 		}
 
-		/// @brief Analytical Lyapunov exponent for r=4: λ = ln(2)
-		Real analyticalLyapunov() const { return (_r == MML::Real(4.0)) ? std::log(MML::Real(2.0)) : MML::Real(0.0); }
+		/// @brief Exact Lyapunov exponent of the attractor in [0, 1], where a formula is known:
+		/// ln 2 for r = 4, and for -1 <= r <= 1 + √6, where the attractor is a fixed point or a
+		/// cycle of two points (-∞ when it is superstable). NaN for other r.
+		Real analyticalLyapunov() const {
+			if (_r == Real(4)) return std::log(Real(2));
+			if (_r >= -1 && _r <= 1) return std::log(std::abs(_r));
+			if (_r > 1 && _r <= 3) return std::log(std::abs(2 - _r));
+			if (_r > 3 && _r * _r - 2 * _r <= 5) return std::log(std::abs(4 + 2 * _r - _r * _r)) / 2;
+			return std::numeric_limits<Real>::quiet_NaN();
+		}
 
 		/// @brief Generate orbit of n iterations
 		std::vector<Vector<Real>> orbit(const Vector<Real>& x0, int n) const {
@@ -271,8 +279,8 @@ namespace MML::Systems
 			return "x";
 		}
 
-		/// @brief Analytical Lyapunov exponent for μ=2: λ = ln(2)
-		Real analyticalLyapunov() const { return (_mu == MML::Real(2.0)) ? std::log(MML::Real(2.0)) : std::log(_mu); }
+		/// @brief Exact Lyapunov exponent ln|μ|: the slope has the size |μ| everywhere
+		Real analyticalLyapunov() const { return std::log(std::abs(_mu)); }
 
 	private:
 		Real _mu;

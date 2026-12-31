@@ -19,7 +19,6 @@ void Docs_Demo_DiracDelta();
 void Docs_Demo_DiracStep();
 void Docs_Demo_Functions();
 void Docs_Demo_Geometry();
-void Docs_Demo_Graph();
 void Docs_Demo_Interpolated_functions();
 void Docs_Demo_Intervals();
 void Docs_Demo_IntervalContracts();
@@ -107,16 +106,11 @@ void Docs_Demo_FourierDetailedContracts();
 void Docs_Demo_FourierRange();
 void Docs_Demo_FunctionAnalyzer();
 void Docs_Demo_AnalyzerReports();
-void Docs_Demo_GraphAlgorithms();
-void Docs_Demo_GraphContracts();
 void Docs_Demo_MatrixAlg();
 void Docs_Demo_MonteCarlo();
 void Docs_Demo_ODE_solvers();
 void Docs_Demo_Optimization();
 void Docs_Demo_Optimization_BoundsContracts();
-void Docs_Demo_LP_Duality();
-void Docs_Demo_LP_ModelContracts();
-void Docs_Demo_LP_Sensitivity();
 void Docs_Demo_ALM_Contracts();
 void Docs_Demo_Root_finding();
 void Docs_Demo_RootSignScaling();
@@ -124,7 +118,6 @@ void Docs_Demo_Statistics();
 
 // Optimization
 void Docs_Demo_GeneticAlgorithm();
-void Docs_Demo_LinearProgramming();
 void Docs_Demo_NSGA2();
 
 // Tools
@@ -180,6 +173,7 @@ void Docs_Demo_PDE_Gallery();
 void Docs_Demo_PDE_Parabolic_Verification();
 void Docs_Demo_PDE_RoomTemperature();
 
+#include <iostream>
 #include <string_view>
 void Docs_Demo_TrajectoryResources();
 void Docs_Demo_GeneralizedLeastSquares();
@@ -308,7 +302,6 @@ int main(int argc, char** argv) {
 	if (argc == 2 && std::string_view(argv[1]) == "--metric-field-contracts") {
 		Docs_Demo_MetricStorageContracts();
 		Docs_Demo_DetailedFieldContracts();
-		Docs_Demo_TypedFrameContracts();
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--geometric-integration-contracts") {
@@ -317,7 +310,7 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--form-integration") {
-		Docs_Demo_FormIntegration();
+		std::cout << "Form integration moved to MML-Packages-Private; run either package docs app --geometry.\n";
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--dense-iterative-contracts") {
@@ -440,18 +433,6 @@ int main(int argc, char** argv) {
 		Docs_Demo_SolverBoundaryContracts();
 		return 0;
 	}
-	if (argc == 2 && std::string_view(argv[1]) == "--lp-duality") {
-		Docs_Demo_LP_Duality();
-		return 0;
-	}
-	if (argc == 2 && std::string_view(argv[1]) == "--lp-models") {
-		Docs_Demo_LP_ModelContracts();
-		return 0;
-	}
-	if (argc == 2 && std::string_view(argv[1]) == "--lp-sensitivity") {
-		Docs_Demo_LP_Sensitivity();
-		return 0;
-	}
 	if (argc == 2 && std::string_view(argv[1]) == "--alm-contracts") {
 		Docs_Demo_ALM_Contracts();
 		return 0;
@@ -465,7 +446,7 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--algebra") {
-		Docs_Demo_Algebra();
+		std::cout << "Lie groups moved to MML-Packages-Private; run either package docs app --geometry.\n";
 		return 0;
 	}
 	if (argc == 2 && std::string_view(argv[1]) == "--reserved-members") {
@@ -591,10 +572,6 @@ int main(int argc, char** argv) {
 		Docs_Demo_VisualizerConfiguration();
 		return 0;
 	}
-	if (argc == 2 && std::string_view(argv[1]) == "--graph-contracts") {
-		Docs_Demo_GraphContracts();
-		return 0;
-	}
 	if (argc == 2 && std::string_view(argv[1]) == "--automatic-differentiation") {
 		Docs_Demo_AutomaticDifferentiation();
 		return 0;
@@ -626,7 +603,6 @@ int main(int argc, char** argv) {
 	// Docs_Demo_Chebyshev();
 	// Docs_Demo_DAESystem();
 	// Docs_Demo_DiracDelta();
-	// Docs_Demo_Graph();
 	// Docs_Demo_Intervals();
 	// Docs_Demo_Matrix();
 	// Docs_Demo_Matrix3D();
@@ -640,7 +616,6 @@ int main(int argc, char** argv) {
 	// Docs_Demo_VectorTypes();
 
 	// Core
-	Docs_Demo_Algebra();
 	// Docs_Demo_AlgorithmTypes();
 	// Docs_Demo_ResultPolicy();
 	// Docs_Demo_Coord_Transf();
@@ -676,7 +651,6 @@ int main(int argc, char** argv) {
 	// Docs_Demo_FieldAnalyzers();
 	// Docs_Demo_Fourier();
 	// Docs_Demo_FunctionAnalyzer();
-	// Docs_Demo_GraphAlgorithms();
 	// Docs_Demo_MatrixAlg();
 	// Docs_Demo_MonteCarlo();
 	// Docs_Demo_ODE_solvers();
@@ -698,7 +672,6 @@ int main(int argc, char** argv) {
 
 	// Optimization
 	// Docs_Demo_GeneticAlgorithm();
-	// Docs_Demo_LinearProgramming();
 	// Docs_Demo_NSGA2();
 
 	// PDE

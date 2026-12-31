@@ -41,6 +41,7 @@ namespace MML
 	{
 	public:
 		Real _a, _b, _currSum;
+		Real _currAbsSum = 0;		///< Estimate of the integral of |f|
 		const IRealFunction& _func;
 		int _evaluations = 0;
 		IntegrationResult* _progress;
@@ -57,12 +58,18 @@ namespace MML
 			return IntegrationDetail::Sample(counted, _evaluations, _checkFinite, x);
 		}
 
+		/// Allowed error: relative to the integral of |f|, as for the closed rules.
+		Real tolerance(Real eps) const {
+			return (eps + Precision::IntegrationRoundoffFloorScale) * _currAbsSum;
+		}
+
 		Real next() override {
 			int it, j;
 			const Real halfWidth = IntegrationDetail::HalfWidth(_a, _b);
 			_currStep++;
 			if (_currStep == 1) {
 				_currSum = IntegrationDetail::Product({2, halfWidth, Evaluate(std::midpoint(_a, _b))});
+				_currAbsSum = std::abs(_currSum);
 			}
 			else {
 				for (it = 1, j = 1; j < _currStep - 1; ++j) {
@@ -70,14 +77,18 @@ namespace MML
 						throw ResourceLimitError("Open integration subdivision counter exhausted");
 					it *= 3;
 				}
-				IntegrationDetail::Sum sum;
+				IntegrationDetail::Sum sum, absSum;
 				for (j = 0; j < it; j++) {
 					const Real first = std::lerp(_a, _b, (3 * Real(j) + Real(.5)) / (3 * Real(it)));
 					const Real second = std::lerp(_a, _b, (3 * Real(j) + Real(2.5)) / (3 * Real(it)));
-					sum.Add(IntegrationDetail::Product({2, halfWidth, Real(1) / (3 * Real(it)), Evaluate(first)}));
-					sum.Add(IntegrationDetail::Product({2, halfWidth, Real(1) / (3 * Real(it)), Evaluate(second)}));
+					for (Real x : {first, second}) {
+						const Real contribution = IntegrationDetail::Product({2, halfWidth, Real(1) / (3 * Real(it)), Evaluate(x)});
+						sum.Add(contribution);
+						absSum.Add(std::abs(contribution));
+					}
 				}
 				_currSum = _currSum / 3 + sum.Value();
+				_currAbsSum = _currAbsSum / 3 + absSum.Value();
 			}
 			IntegrationDetail::RequireFinite(_currSum, "Open midpoint integration");
 			return _currSum;
@@ -155,60 +166,25 @@ namespace MML
 		MidpointIntegrator mid(func, a, b, progress, checkFinite);
 		
 		Real ss = 0.0;
-		Real dss = 0.0;
-		
+		Real error = NoEstimate;
+
 		for (int j = 0; j < JMAX; j++)
 		{
 			s[j] = mid.next();
-			static_cast<void>(IntegrationDetail::RefinementResult(mid, s[j], NoEstimate, j + 1, false));
-			
-			if (j >= K - 1)
+			IntegrationDetail::CheckRefinement(mid, s[j], NoEstimate, j + 1);
+
+			if (IntegrationDetail::RefineExtrapolation(h, s, j, K, ss, error))
 			{
-				// Neville's algorithm for polynomial extrapolation to h=0
-				std::vector<Real> c(K), d(K);
-				int ns = 0;
-				Real dif = std::abs(h[j - K + 1]);
-				
-				for (int i = 0; i < K; i++)
-				{
-					Real dift = std::abs(h[j - K + 1 + i]);
-					if (dift < dif) { ns = i; dif = dift; }
-					c[i] = s[j - K + 1 + i];
-					d[i] = s[j - K + 1 + i];
-				}
-				
-				ss = s[j - K + 1 + ns];
-				ns--;
-				
-				for (int m = 1; m < K; m++)
-				{
-					for (int i = 0; i < K - m; i++)
-					{
-						Real ho = h[j - K + 1 + i];
-						Real hp = h[j - K + 1 + i + m];
-						Real w = c[i + 1] - d[i];
-						Real den = ho - hp;
-						if (den == 0.0)
-							return IntegrationDetail::RefinementResult(mid, ss, std::abs(dss), j + 1, false);
-						den = w / den;
-						d[i] = hp * den;
-						c[i] = ho * den;
-					}
-					dss = (2 * (ns + 1) < (K - m)) ? c[ns + 1] : d[ns--];
-					ss += dss;
-				}
-				
-				if (std::abs(dss) <= eps * std::abs(ss) || (ss == 0.0 && dss == 0.0))
-					return IntegrationDetail::RefinementResult(mid, ss, std::abs(dss), j + 1, true);
-				static_cast<void>(IntegrationDetail::RefinementResult(mid, ss, std::abs(dss), j + 1, false));
+				if (error <= mid.tolerance(eps))
+					return IntegrationDetail::RefinementResult(mid, ss, error, j + 1, true);
+				IntegrationDetail::CheckRefinement(mid, ss, error, j + 1);
 			}
-			
-			// h → h/9 for midpoint rule (not h/4 as in trapezoidal)
+
 			h[j + 1] = h[j] / MML::Real(9.0);
 		}
 		
 		return JMAX < K ? IntegrationDetail::RefinementResult(mid, s.back(), NoEstimate, JMAX, false)
-			: IntegrationDetail::RefinementResult(mid, ss, std::abs(dss), JMAX, false);
+			: IntegrationDetail::RefinementResult(mid, ss, error, JMAX, false);
 	}
 
 	static IntegrationResult IntegrateOpenCore(const IRealFunction& func, Real a, Real b,

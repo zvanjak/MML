@@ -13,7 +13,9 @@
 
 #include <mml/systems/DynamicalSystem/DynamicalAnalysisCommon.h>
 #include <mml/systems/DynamicalSystem/DynamicalSystemTypes.h>
+#include <mml/algorithms/ODESolvers/ODESolverEventDetection.h>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -21,6 +23,29 @@ namespace MML::Systems
 {
 	namespace DynamicalAnalysisDetail
 	{
+	class MaximumEventSystem final : public IODESystemWithEvents
+	{
+		const IODESystem& _system;
+		int _component;
+		mutable Vector<Real> _derivative;
+
+	public:
+		MaximumEventSystem(const IODESystem& system, int component) : _system(system), _component(component), _derivative(system.getDim()) {}
+
+		int getDim() const override { return _system.getDim(); }
+		void derivs(Real time, const Vector<Real>& state, Vector<Real>& derivative) const override
+		{
+			_system.derivs(time, state, derivative);
+		}
+		int getNumEvents() const override { return 1; }
+		Real eventFunction(int, Real time, const Vector<Real>& state) const override
+		{
+			_system.derivs(time, state, _derivative);
+			return _derivative[_component];
+		}
+		EventDirection getEventDirection(int) const override { return EventDirection::Decreasing; }
+	};
+
 	class BifurcationComputation
 	{
 	public:
@@ -96,22 +121,43 @@ namespace MML::Systems
 				system, state, startTime, endTime, endTime - startTime, initialStep, evaluations, checkFinite).getXValuesAtEnd();
 		}
 
+		/// Maxima of one component, located where its derivative goes from positive to negative.
+		/// A state at rest gives its single value: its "maxima" would only be integration errors.
 		static std::vector<Real> FindLocalMaxima(IDynamicalSystem& system, Vector<Real>& state,
 			int component, Real startTime, Real endTime, Real initialStep, int& evaluations, bool checkFinite)
 		{
 			std::vector<Real> maxima;
 			if (endTime == startTime)
 				return maxima;
-			const auto solution = DynamicalAnalysisDetail::Integrate(
-				system, state, startTime, endTime, initialStep, initialStep, evaluations, checkFinite);
-			for (int point = 1; point + 1 < solution.size(); ++point) {
-				const Real previous = solution.getXValue(point - 1, component);
-				const Real current = solution.getXValue(point, component);
-				const Real next = solution.getXValue(point + 1, component);
-				if (current > previous && current > next)
-					maxima.push_back(current);
+			CheckedODESystem checked(system, evaluations, checkFinite);
+			MaximumEventSystem eventSystem(checked, component);
+			ODEEventDetectionIntegrator<> integrator(eventSystem);
+			const auto result = integrator.integrateWithEvents(eventSystem, state, startTime, endTime, initialStep,
+				Precision::ODEDefaultTolerance, Precision::EventTolerance, initialStep);
+			if (!IsUsable(result.status)) {
+				if (result.status == AlgorithmStatus::ResourceLimitExceeded)
+					throw ResourceLimitError(result.error_message);
+				throw NumericalMethodError("Bifurcation event integration failed: " + result.error_message);
 			}
-			state = solution.getXValuesAtEnd();
+			DynSysDetail::CheckState(result.finalState, system.getDim(), "Bifurcation final state");
+			state = result.finalState;
+
+			Real lowest = state[component];
+			Real highest = lowest;
+			for (int point = 0; point < result.solution.size(); ++point) {
+				lowest = std::min(lowest, result.solution.getXValue(point, component));
+				highest = std::max(highest, result.solution.getXValue(point, component));
+			}
+			if (highest - lowest <= Precision::BifurcationRestTolerance * std::max(std::abs(lowest), std::abs(highest))
+				+ 10 * Precision::ODEDefaultTolerance) {
+				maxima.push_back(state[component]);
+				return maxima;
+			}
+			for (const auto& event : result.events) {
+				DynSysDetail::CheckState(event.state, system.getDim(), "Bifurcation maximum");
+				if (event.time - startTime > Precision::EventTolerance)
+					maxima.push_back(event.state[component]);
+			}
 			return maxima;
 		}
 	};

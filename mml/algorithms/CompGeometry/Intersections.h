@@ -30,7 +30,6 @@ namespace CompGeometry {
 	///          additional algorithms like ray-triangle intersection.
 	class Intersections {
 	private:
-		static constexpr Real EPSILON = Precision::GeometryEpsilon;
 
 	public:
 		// ========================================================================
@@ -123,28 +122,35 @@ namespace CompGeometry {
 		{
 			RayTriangleHit result;
 
+			// Lengths in units of the triangle and of the direction, so that no size of either looks parallel
+			const auto largest = [](const Vector3Cartesian& v) {
+				return std::max({std::abs(v.X()), std::abs(v.Y()), std::abs(v.Z())});
+			};
 			Vector3Cartesian edge1(v0, v1);
 			Vector3Cartesian edge2(v0, v2);
-			Vector3Cartesian pvec = VectorProduct(rayDir, edge2);
-			Real det = ScalarProduct(edge1, pvec);
+			const Real size = std::max(largest(edge1), largest(edge2));
+			const Real speed = largest(rayDir);
+			if (!(size > 0) || !(speed > 0)) return result;
+			edge1 = edge1 / size;
+			edge2 = edge2 / size;
+			const Vector3Cartesian direction = rayDir / speed;
 
-			if (cullBackface) {
-				if (det < EPSILON) return result;
-			} else {
-				if (std::abs(det) < EPSILON) return result;
-			}
+			const Vector3Cartesian pvec = VectorProduct(direction, edge2);
+			const Real det = ScalarProduct(edge1, pvec);
+			const Real roundoff = Precision::RoundoffZeroThreshold * edge1.NormL2() * edge2.NormL2();
+			if (cullBackface ? det <= roundoff : std::abs(det) <= roundoff) return result;
 
-			Real invDet = MML::Real(1.0) / det;
-			Vector3Cartesian tvec(v0, rayOrigin);
+			const Real invDet = MML::Real(1.0) / det;
+			const Vector3Cartesian tvec = Vector3Cartesian(v0, rayOrigin) / size;
 
 			Real u = ScalarProduct(tvec, pvec) * invDet;
 			if (u < 0.0 || u > 1.0) return result;
 
 			Vector3Cartesian qvec = VectorProduct(tvec, edge1);
-			Real v = ScalarProduct(rayDir, qvec) * invDet;
+			Real v = ScalarProduct(direction, qvec) * invDet;
 			if (v < 0.0 || u + v > 1.0) return result;
 
-			Real t = ScalarProduct(edge2, qvec) * invDet;
+			Real t = ScalarProduct(edge2, qvec) * invDet * (size / speed);
 			if (t < 0.0) return result;
 
 			result.hit = true;

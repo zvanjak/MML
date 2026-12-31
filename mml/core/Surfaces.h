@@ -23,6 +23,7 @@
 #include <mml/base/Geometry/Geometry3D.h>
 
 #include <mml/core/Derivation.h>
+#include <mml/core/Derivation/DerivativeProviders.h>
 #include <mml/core/detail/GeometryChecks.h>
 
 namespace MML
@@ -50,6 +51,9 @@ namespace MML
 				return true;
 			}
 
+			/// Shape operator S = -I⁻¹·II in an orthonormal tangent basis, as the symmetric matrix {{a, b}, {b, c}}.
+			/// With this sign the curvature is positive where the surface bends away from its normal, as a sphere
+			/// with an outward normal does.
 			bool ShapeOperator(Real u, Real w, Real& a, Real& b, Real& c) const
 			{
 				Real E, F, G;
@@ -73,10 +77,10 @@ namespace MML
 				const Real determinant = (1 - cosine) * (1 + cosine);
 				if (determinant <= Precision::RoundoffZeroThreshold)
 					return false;
-				const Real l = GeometryDetail::Checked(L / E);
-				const Real m = GeometryDetail::Checked((M / rootE) / rootG);
-				const Real n = GeometryDetail::Checked(N / G);
-				// Express I^-1 II in the orthonormal basis obtained from the two parameter tangents.
+				const Real l = GeometryDetail::Checked(-L / E);
+				const Real m = GeometryDetail::Checked((-M / rootE) / rootG);
+				const Real n = GeometryDetail::Checked(-N / G);
+				// Express -I^-1 II in the orthonormal basis obtained from the two parameter tangents.
 				a = l;
 				b = GeometryDetail::Checked((m - cosine * l) / std::sqrt(determinant));
 				c = GeometryDetail::Checked((n - 2 * cosine * m + cosine * cosine * l) / determinant);
@@ -101,8 +105,9 @@ namespace MML
 			{
 				GeometryDetail::RequireFinite(u, "Surface tangent - u must be finite");
 				GeometryDetail::RequireFinite(w, "Surface tangent - w must be finite");
-				tU = GeometryDetail::Checked(Derivation::NDer1_u(*this, u, w));
-				tW = GeometryDetail::Checked(Derivation::NDer1_w(*this, u, w));
+				const Differential::SurfacePartials<3> partials(*this, u, w);
+				tU = GeometryDetail::Checked(partials.U());
+				tW = GeometryDetail::Checked(partials.W());
 			}
 
 			/// @brief Compute principal curvatures κ₁ and κ₂ (eigenvalues of shape operator)
@@ -110,6 +115,7 @@ namespace MML
 			/// @param k1 Output: maximum principal curvature
 			/// @param k2 Output: minimum principal curvature
 			/// @note Solves κ² - 2H·κ + K = 0 where H=mean curvature, K=Gaussian curvature
+			/// @note Positive where the surface bends away from its normal: κ₁ = κ₂ = 1/R for a sphere
 			virtual void PrincipalCurvatures(Real u, Real w, Real& k1, Real& k2) const
 			{
 				Real a, b, c;
@@ -127,7 +133,7 @@ namespace MML
 			/// @param u,w Surface parameters
 			/// @param dir1 Output: direction of maximum curvature κ₁
 			/// @param dir2 Output: direction of minimum curvature κ₂
-			/// @note Solves (II - κ·I) v = 0 for v = (a,b) in tangent space
+			/// @note Solves (II + κ·I) v = 0 for v = (a,b) in tangent space
 			virtual void PrincipalDirections(Real u, Real w, VectorN<Real, 3>& dir1, VectorN<Real, 3>& dir2) const
 			{
 				Real a, b, c;
@@ -174,7 +180,7 @@ namespace MML
 			/// @param outL Output: L = ∂²r/∂u² · n
 			/// @param outM Output: M = ∂²r/∂u∂w · n
 			/// @param outN Output: N = ∂²r/∂w² · n
-			/// @note Shape operator S = I⁻¹·II where I=(E,F,G), II=(L,M,N)
+			/// @note Shape operator S = -I⁻¹·II where I=(E,F,G), II=(L,M,N)
 			virtual void		 GetSecondNormalFormCoefficients(Real u, Real w, Real &outL, Real &outM, Real &outN) const
 			{
 				const Vec3Cart n = GeometryDetail::Checked(Normal(u, w));
@@ -183,9 +189,10 @@ namespace MML
 					return;
 				}
 
-				Vec3Cart r_by_uu = GeometryDetail::Checked(Derivation::NDer2_uu(*this, u, w));
-				Vec3Cart r_by_uw = GeometryDetail::Checked(Derivation::NDer2_uw(*this, u, w));
-				Vec3Cart r_by_ww = GeometryDetail::Checked(Derivation::NDer2_ww(*this, u, w));
+				const Differential::SurfacePartials<3> partials(*this, u, w);
+				Vec3Cart r_by_uu = GeometryDetail::Checked(partials.UU());
+				Vec3Cart r_by_uw = GeometryDetail::Checked(partials.UW());
+				Vec3Cart r_by_ww = GeometryDetail::Checked(partials.WW());
 
 				outL = GeometryDetail::Checked(Utils::ScalarProduct(r_by_uu, n));
 				outM = GeometryDetail::Checked(Utils::ScalarProduct(r_by_uw, n));
@@ -212,9 +219,10 @@ namespace MML
 				return ShapeOperator(u, w, a, b, c) ? GeometryDetail::Checked(a * c - b * b) : 0;
 			}
 
-			/// @brief Compute mean curvature H = (EN + GL - 2FM)/(2(EG - F²)) = (κ₁+κ₂)/2
+			/// @brief Compute mean curvature H = -(EN + GL - 2FM)/(2(EG - F²)) = (κ₁+κ₂)/2
 			/// @param u,w Surface parameters
-			/// @return H (zero for minimal surfaces)
+			/// @return H (zero for minimal surfaces). Positive where the surface bends away from its normal: 1/R for a
+			///         sphere with an outward normal. Swapping u and w turns the normal and changes the sign.
 			/// @note Extrinsic invariant (depends on embedding in R³)
 			Real MeanCurvature(Real u, Real w)
 			{
@@ -353,7 +361,7 @@ namespace MML
 		};
 		
 		/// @brief Torus r(u,w) = ((R+r·cos(w))·cos(u), (R+r·cos(w))·sin(u), r·sin(w))
-		/// @note R=major radius, r=minor radius. u,w∈[0,2π]. K varies (elliptic inner, hyperbolic outer)
+		/// @note R=major radius, r=minor radius. u,w∈[0,2π]. K varies (elliptic on the outer side, hyperbolic on the inner side)
 		class Torus : public ISurfaceCartesian
 		{
 			Real _majorRadius, _minorRadius;

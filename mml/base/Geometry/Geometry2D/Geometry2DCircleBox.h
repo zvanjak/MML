@@ -145,7 +145,7 @@ namespace MML
 		Point2Cartesian ClosestPoint(const Point2Cartesian& p) const
 		{
 			Real dist = DistanceFromCenter(p);
-			if (dist < Precision::GeometryEpsilon)
+			if (dist == 0)
 			{
 				// Point at center - return arbitrary point on circle
 				return PointAt(0);

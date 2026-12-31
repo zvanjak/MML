@@ -130,11 +130,11 @@ namespace MML
 		Real SignedArea() const {
 			if (NumVertices() < 3) return 0.0;
 			
+			// Relative to the first vertex: products of global coordinates cancel far from the origin
 			Real area = 0.0;
-			int n = NumVertices();
-			for (int i = 0; i < n; i++) {
-				area += _vertices[i].X() * _vertices[(i + 1) % n].Y();
-				area -= _vertices[i].Y() * _vertices[(i + 1) % n].X();
+			for (int i = 2; i < NumVertices(); i++) {
+				const Vector2Cartesian u(_vertices[0], _vertices[i - 1]), v(_vertices[0], _vertices[i]);
+				area += u.X() * v.Y() - u.Y() * v.X();
 			}
 			return area / MML::Real(2.0);
 		}
@@ -145,7 +145,7 @@ namespace MML
 		}
 
 		/// @brief Calculates the centroid (geometric center)
-		/// @throws GeometryError if polygon is empty or degenerate
+		/// @throws GeometryError if polygon is empty, or if its area is zero up to roundoff relative to its size
 		Point2Cartesian Centroid() const {
 			if (NumVertices() == 0)
 				throw GeometryError("Polygon2D::Centroid - empty polygon");
@@ -157,27 +157,28 @@ namespace MML
 				return Point2Cartesian((_vertices[0].X() + _vertices[1].X()) / MML::Real(2.0),
 				                      (_vertices[0].Y() + _vertices[1].Y()) / MML::Real(2.0));
 			
-			// For polygons with 3+ vertices, use area-weighted formula
-			Real cx = 0.0, cy = 0.0;
-			Real signedArea = 0.0;
-			int n = NumVertices();
-			
-			for (int i = 0; i < n; i++) {
-				int j = (i + 1) % n;
-				Real cross = _vertices[i].X() * _vertices[j].Y() - _vertices[j].X() * _vertices[i].Y();
-				signedArea += cross;
-				cx += (_vertices[i].X() + _vertices[j].X()) * cross;
-				cy += (_vertices[i].Y() + _vertices[j].Y()) * cross;
+			// Area-weighted mean of the triangles from the first vertex, in units of the polygon's size
+			const Point2Cartesian& origin = _vertices[0];
+			Real size = 0.0;
+			for (const auto& vertex : _vertices)
+				size = std::max({size, std::abs(vertex.X() - origin.X()), std::abs(vertex.Y() - origin.Y())});
+
+			Real cx = 0.0, cy = 0.0, doubleArea = 0.0;
+			if (size > 0) {
+				for (int i = 2; i < NumVertices(); i++) {
+					const Vector2Cartesian u = Vector2Cartesian(origin, _vertices[i - 1]) / size;
+					const Vector2Cartesian v = Vector2Cartesian(origin, _vertices[i]) / size;
+					const Real cross = u.X() * v.Y() - u.Y() * v.X();
+					doubleArea += cross;
+					cx += (u.X() + v.X()) * cross;
+					cy += (u.Y() + v.Y()) * cross;
+				}
 			}
-			
-			signedArea /= 2.0;
-			if (std::abs(signedArea) < Precision::GeometryEpsilon)
+			if (!(std::abs(doubleArea) > Precision::RoundoffZeroThreshold))
 				throw GeometryError("Polygon2D::Centroid - degenerate polygon (zero area)");
-			
-			cx /= (MML::Real(6.0) * signedArea);
-			cy /= (MML::Real(6.0) * signedArea);
-			
-			return Point2Cartesian(cx, cy);
+
+			const Real scale = size / (MML::Real(3.0) * doubleArea);
+			return Point2Cartesian(origin.X() + cx * scale, origin.Y() + cy * scale);
 		}
 
 		/// @brief Axis-aligned bounding box structure
@@ -256,33 +257,40 @@ namespace MML
 			return true;
 		}
 
-		/// @brief Tests if the polygon is convex
+		/// @brief Tests if the polygon is convex, with exact orientation signs
+		/// @details Collinear subdivisions and repeated consecutive vertices are allowed.
+		///          Self-overlapping polygons (such as a pentagram) and polygons without area
+		///          are not convex. Nonfinite coordinates throw GeometryError.
 		bool IsConvex() const {
-			int n = NumVertices();
+			std::vector<Point2Cartesian> corners;
+			for (const auto& vertex : _vertices)
+				if (corners.empty() || vertex.X() != corners.back().X() || vertex.Y() != corners.back().Y())
+					corners.push_back(vertex);
+			while (corners.size() > 1 && corners.front().X() == corners.back().X() && corners.front().Y() == corners.back().Y())
+				corners.pop_back();
+			const std::size_t n = corners.size();
 			if (n < 3) return false;
-			
-			bool hasPositive = false;
-			bool hasNegative = false;
-			
-			for (int i = 0; i < n; i++) {
-				Point2Cartesian p0 = _vertices[i];
-				Point2Cartesian p1 = _vertices[(i + 1) % n];
-				Point2Cartesian p2 = _vertices[(i + 2) % n];
-				
-				// Compute cross product of edges (p0->p1) and (p1->p2)
-				Vector2Cartesian v1(p0, p1);
-				Vector2Cartesian v2(p1, p2);
-				Real cross = v1.X() * v2.Y() - v1.Y() * v2.X();
-				
-				if (cross > Precision::GeometryEpsilon) hasPositive = true;
-				if (cross < -Precision::GeometryEpsilon) hasNegative = true;
-				
-				// If we have both signs, polygon is not convex
-				if (hasPositive && hasNegative)
-					return false;
+
+			const auto goesUp = [](const Point2Cartesian& from, const Point2Cartesian& to) {
+				return to.X() > from.X() || (to.X() == from.X() && to.Y() > from.Y());
+			};
+			int turn = 0, reversals = 0;
+			for (std::size_t i = 0; i < n; ++i) {
+				const auto& first = corners[i];
+				const auto& second = corners[(i + 1) % n];
+				const auto& third = corners[(i + 2) % n];
+				const bool reverses = goesUp(first, second) != goesUp(second, third);
+				const int sign = detail::GeometryOrientation2D::Sign(first, second, third);
+				if (sign == 0) {
+					if (reverses) return false; // goes back along the same line
+					continue;
+				}
+				if (turn != 0 && sign != turn) return false;
+				turn = sign;
+				// Going around once reverses the lexicographic direction exactly twice
+				if (reverses && ++reversals > 2) return false;
 			}
-			
-			return true;
+			return turn != 0;
 		}
 
 		/// @brief Tests if a point is inside the polygon using ray-casting

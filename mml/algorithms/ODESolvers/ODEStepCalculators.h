@@ -49,6 +49,8 @@
 
 // NOTE: These calculators are stateless single-step implementations used by
 // `ODESystemFixedStepSolver` for fixed-step integration.
+// Work vectors belong to the caller (calcStepWithWorkspace), so a solver allocates them once per
+// solution and a calculator can still be shared between threads.
 // RK coefficients are centralized in ODERKCoefficients.h for consistency
 // with the adaptive steppers in ODESteppers.h.
 
@@ -79,11 +81,17 @@ namespace MML {
 	class EulerCromer_StepCalculator : public IODESystemStepCalculator {
 	public:
 		void calcStep(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
-					        Vector<Real>& x_out, Vector<Real>& x_err_out) const override 
-{
+					  Vector<Real>& x_out, Vector<Real>& x_err_out) const override {
+			std::vector<Vector<Real>> workspace;
+			calcStepWithWorkspace(odeSystem, t, x_start, dxdt, h, x_out, x_err_out, workspace);
+		}
+
+		void calcStepWithWorkspace(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
+					  Vector<Real>& x_out, Vector<Real>& x_err_out, std::vector<Vector<Real>>& workspace) const override {
 			int i, n = odeSystem.getDim();
-			Vector<Real> x_new(n);
-			Vector<Real> dxdt_end(n);
+			ODEStepperDetail::PrepareWorkspace(workspace, 2, n);
+			Vector<Real>& x_new = workspace[0];
+			Vector<Real>& dxdt_end = workspace[1];
 
 			for (i = 0; i < n; i++)
 				x_new[i] = x_start[i] + h * dxdt[i];
@@ -109,6 +117,12 @@ namespace MML {
 	public:
 		void calcStep(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
 					  Vector<Real>& x_out, Vector<Real>& x_err_out) const override {
+			std::vector<Vector<Real>> workspace;
+			calcStepWithWorkspace(odeSystem, t, x_start, dxdt, h, x_out, x_err_out, workspace);
+		}
+
+		void calcStepWithWorkspace(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
+					  Vector<Real>& x_out, Vector<Real>& x_err_out, std::vector<Vector<Real>>& workspace) const override {
 			int n = odeSystem.getDim();
 			if (n % 2 != 0)
 				throw ODESolverError("Velocity Verlet requires an even-dimensional [positions, velocities] state");
@@ -126,11 +140,13 @@ namespace MML {
 				x_out[i] = x_start[i] + x_start[half_n + i] * h + MML::Real(0.5) * dxdt[half_n + i] * h * h;
 
 			// 2. Compute new acceleration at new position
-			Vector<Real> x_temp = x_out;
+			ODEStepperDetail::PrepareWorkspace(workspace, 2, n);
+			Vector<Real>& x_temp = workspace[0];
+			Vector<Real>& dxdt_temp = workspace[1];
+			for (int i = 0; i < half_n; ++i)
+				x_temp[i] = x_out[i];
 			for (int i = 0; i < half_n; ++i)
 				x_temp[half_n + i] = x_start[half_n + i]; // velocities (will be updated)
-			
-      Vector<Real> dxdt_temp(n);
 			odeSystem.derivs(t + h, x_temp, dxdt_temp);
 
 			// 3. Update velocities
@@ -155,9 +171,16 @@ namespace MML {
 	public:
 		void calcStep(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
 					  Vector<Real>& x_out, Vector<Real>& x_err_out) const override {
+			std::vector<Vector<Real>> workspace;
+			calcStepWithWorkspace(odeSystem, t, x_start, dxdt, h, x_out, x_err_out, workspace);
+		}
+
+		void calcStepWithWorkspace(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
+					  Vector<Real>& x_out, Vector<Real>& x_err_out, std::vector<Vector<Real>>& workspace) const override {
 			int i, n = odeSystem.getDim();
-			Vector<Real> x_mid(n);
-			Vector<Real> dx_mid(n);
+			ODEStepperDetail::PrepareWorkspace(workspace, 2, n);
+			Vector<Real>& x_mid = workspace[0];
+			Vector<Real>& dx_mid = workspace[1];
 
 			for (i = 0; i < n; i++)
 				x_mid[i] = x_start[i] + MML::Real(0.5) * h * dxdt[i];
@@ -181,8 +204,17 @@ namespace MML {
 	public:
 		void calcStep(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
 					  Vector<Real>& x_out, Vector<Real>& x_err_out) const override {
+			std::vector<Vector<Real>> workspace;
+			calcStepWithWorkspace(odeSystem, t, x_start, dxdt, h, x_out, x_err_out, workspace);
+		}
+
+		void calcStepWithWorkspace(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
+					  Vector<Real>& x_out, Vector<Real>& x_err_out, std::vector<Vector<Real>>& workspace) const override {
 			int i, n = odeSystem.getDim();
-			Vector<Real> dx_mid(n), dx_temp(n), x_temp(n);
+			ODEStepperDetail::PrepareWorkspace(workspace, 3, n);
+			Vector<Real>& dx_mid = workspace[0];
+			Vector<Real>& dx_temp = workspace[1];
+			Vector<Real>& x_temp = workspace[2];
 
 			Real xh, hh, h6;
 			hh = h * MML::Real(0.5);
@@ -234,13 +266,18 @@ namespace MML {
 	public:
 		void calcStep(const IODESystem& sys, Real t, const Vector<Real>& x, const Vector<Real>& dxdt, Real h, Vector<Real>& x_out,
 					  Vector<Real>& x_err) const override {
+			std::vector<Vector<Real>> workspace;
+			calcStepWithWorkspace(sys, t, x, dxdt, h, x_out, x_err, workspace);
+		}
+
+		void calcStepWithWorkspace(const IODESystem& sys, Real t, const Vector<Real>& x, const Vector<Real>& dxdt, Real h, Vector<Real>& x_out,
+					  Vector<Real>& x_err, std::vector<Vector<Real>>& workspace) const override {
 			using CK = RKCoeff::CashKarp5;
-			// Fixed-step calculators are stateless, so their stage storage is local to the call.
-			std::vector<Vector<Real>> stages(CK::stages, Vector<Real>(x.size()));
-			Vector<Real> workspace(x.size());
-			ExplicitRKStageEvaluator<CK>::evaluate(sys, t, x, h, dxdt, stages, workspace);
-			ExplicitRKStageEvaluator<CK>::combineSolution(x, h, stages, x_out);
-			ExplicitRKStageEvaluator<CK>::combineError(h, stages, x_err);
+			// The last work vector holds the intermediate state, the others hold the stages.
+			ODEStepperDetail::PrepareWorkspace(workspace, CK::stages + 1, x.size());
+			ExplicitRKStageEvaluator<CK>::evaluate(sys, t, x, h, dxdt, workspace, workspace[CK::stages]);
+			ExplicitRKStageEvaluator<CK>::combineSolution(x, h, workspace, x_out);
+			ExplicitRKStageEvaluator<CK>::combineError(h, workspace, x_err);
 		}
 	};
 
@@ -268,12 +305,18 @@ namespace MML {
 		// to advance the solution over an interval h and return the incremented variables as xout[0..n-1].
 		void calcStep(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
 					  Vector<Real>& x_out, Vector<Real>& x_err_out) const override {
+			std::vector<Vector<Real>> workspace;
+			calcStepWithWorkspace(odeSystem, t, x_start, dxdt, h, x_out, x_err_out, workspace);
+		}
+
+		void calcStepWithWorkspace(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
+					  Vector<Real>& x_out, Vector<Real>& x_err_out, std::vector<Vector<Real>>& workspace) const override {
 			using DP = RKCoeff::DormandPrince5;
-			std::vector<Vector<Real>> stages(DP::stages, Vector<Real>(x_start.size()));
-			Vector<Real> workspace(x_start.size());
-			ExplicitRKStageEvaluator<DP>::evaluate(odeSystem, t, x_start, h, dxdt, stages, workspace);
-			ExplicitRKStageEvaluator<DP>::combineSolution(x_start, h, stages, x_out);
-			ExplicitRKStageEvaluator<DP>::combineError(h, stages, x_err_out);
+			// The last work vector holds the intermediate state, the others hold the stages.
+			ODEStepperDetail::PrepareWorkspace(workspace, DP::stages + 1, x_start.size());
+			ExplicitRKStageEvaluator<DP>::evaluate(odeSystem, t, x_start, h, dxdt, workspace, workspace[DP::stages]);
+			ExplicitRKStageEvaluator<DP>::combineSolution(x_start, h, workspace, x_out);
+			ExplicitRKStageEvaluator<DP>::combineError(h, workspace, x_err_out);
 		}
 	};
 
@@ -298,12 +341,18 @@ namespace MML {
 		// to advance the solution over an interval h and return the incremented variables as xout[0..n-1].
 		void calcStep(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
 					  Vector<Real>& x_out, Vector<Real>& x_err_out) const override {
+			std::vector<Vector<Real>> workspace;
+			calcStepWithWorkspace(odeSystem, t, x_start, dxdt, h, x_out, x_err_out, workspace);
+		}
+
+		void calcStepWithWorkspace(const IODESystem& odeSystem, const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt, const Real h,
+					  Vector<Real>& x_out, Vector<Real>& x_err_out, std::vector<Vector<Real>>& workspace) const override {
 			using DP8 = RKCoeff::DormandPrince8;
-			std::vector<Vector<Real>> stages(DP8::stages, Vector<Real>(x_start.size()));
-			Vector<Real> workspace(x_start.size());
-			ExplicitRKStageEvaluator<DP8>::evaluate(odeSystem, t, x_start, h, dxdt, stages, workspace);
-			ExplicitRKStageEvaluator<DP8>::combineSolution(x_start, h, stages, x_out);
-			ExplicitRKStageEvaluator<DP8>::combineError(h, stages, x_err_out);
+			// The last work vector holds the intermediate state, the others hold the stages.
+			ODEStepperDetail::PrepareWorkspace(workspace, DP8::stages + 1, x_start.size());
+			ExplicitRKStageEvaluator<DP8>::evaluate(odeSystem, t, x_start, h, dxdt, workspace, workspace[DP8::stages]);
+			ExplicitRKStageEvaluator<DP8>::combineSolution(x_start, h, workspace, x_out);
+			ExplicitRKStageEvaluator<DP8>::combineError(h, workspace, x_err_out);
 		}
 	};
 

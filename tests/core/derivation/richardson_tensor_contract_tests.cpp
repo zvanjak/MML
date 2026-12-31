@@ -253,10 +253,11 @@ TEST_CASE("Callable Richardson overloads and adaptive aliases share refinement s
 	CHECK_THROWS_AS(Derivation::NDerRichardson(identity, Real(1e20), Real(0.1), &error), NumericalMethodError);
 	CHECK_THROWS_AS(Derivation::NSecDerRichardson(identity, Real(1e20), Real(0.1), &error), NumericalMethodError);
 	CHECK_THROWS_AS(Derivation::NThirdDerRichardson(identity, Real(1e20), Real(0.1), &error), NumericalMethodError);
-	CHECK_THROWS_AS(Derivation::NDerAdaptive(identity, Real(1e20), &error), NumericalMethodError);
-	CHECK_THROWS_AS(Derivation::NSecDerAdaptive(identity, Real(1e20), &error), NumericalMethodError);
-	CHECK_THROWS_AS(Derivation::NThirdDerAdaptive(identity, Real(1e20), &error), NumericalMethodError);
 	CHECK(error == Real(-1));
+	// The adaptive versions choose a step that x can resolve
+	CHECK_THAT(Derivation::NDerAdaptive(identity, Real(1e20), &error), WithinAbs(Real(1), TOL(1e-10, 1e-4)));
+	CHECK_THAT(Derivation::NSecDerAdaptive(identity, Real(1e20), &error), WithinAbs(Real(0), TOL(1e-10, 1e-4)));
+	CHECK_THAT(Derivation::NThirdDerAdaptive(identity, Real(1e20), &error), WithinAbs(Real(0), TOL(1e-10, 1e-4)));
 	const auto exponential = [](Real x) { return std::exp(x); };
 	CHECK_THAT(Derivation::NDerAdaptive(exponential, Real(0), &error), WithinAbs(Real(1), TOL(1e-7, 1e-3)));
 	CHECK_THAT(Derivation::NSecDerAdaptive(exponential, Real(0), &error), WithinAbs(Real(1), TOL(1e-7, 1e-3)));

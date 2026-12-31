@@ -159,7 +159,8 @@ The higher-level helpers are intentionally focused on circular contours:
 
 Each helper has a `...Detailed` counterpart. Plain complex/int helpers reject unusable results
 instead of discarding their status. Config-bearing overloads permit explicit work limits.
-`Residue` and argument-principle scalar overloads retain their `DefaultToleranceStrict` defaults.
+`Residue` uses `Precision::ComplexAnalysisResidueTolerance` by default, and the argument-principle
+overloads use `Precision::ComplexAnalysisCountTolerance`. Both are 1e-8 for `double` and larger for `float`.
 
 Cauchy formulas require a finite point **strictly inside** the circle and a nonnegative derivative
 order whose factorial is representable. Values and errors are both scaled by `n!/(2*pi*i)`;
@@ -199,7 +200,9 @@ int zeros = count.IntegerOrThrow("nonvanishing example"); // 0.
 
 `ResidueSimplePoleDetailed` uses the actual representable displacements, with opposite-pair
 weights that cancel a linear analytic background even when rounded step sizes differ. It
-rejects nonpositive/nonfinite/nonprogressing steps. This is a **fixed finite-step estimate**:
+rejects nonpositive/nonfinite/nonprogressing steps. Without `h` the step is
+`Precision::DefaultToleranceStrict * max(1, |z0|)`; give `h` yourself when other poles are
+that close, for example when all lengths in the problem are around 1e-9. This is a **fixed finite-step estimate**:
 `Completed`, `converged=false`, `error_estimated=false`, and `NoEstimate`. It does not certify
 the limiting residue or check that a pole is simple; use `ResidueDetailed` for adaptive
 contour-based accuracy.
@@ -213,7 +216,8 @@ contour-based accuracy.
 - The contour theorem helpers do not verify analyticity or singularity placement. The caller is responsible for choosing a contour that matches the theorem being used.
 - `Residue` requires a radius small enough to isolate the target singularity from any others.
 - `ArgumentPrinciple` computes `f'(z)` with error-estimated `NDer4ComplexDetailed` stencils;
-  these probe a neighborhood off the contour. The function must be analytic there and nonzero
+  these probe a neighborhood off the contour. The step is about 0.001 of the radius (longer, relative to
+  the radius, when the circle is far from the origin), so circles of every size work. The function must be analytic there and nonzero
   on the contour. Detected zeros/nonfinite samples or unresolved derivatives fail explicitly.
 - Routine tests cover wrapper evaluation, complex derivatives, Newton/Muller complex root finding, contour classes, contour integrals, winding numbers, Cauchy formulas, residues, and argument-principle zero counts.
 

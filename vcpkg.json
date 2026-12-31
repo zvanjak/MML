@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "minimalmathlib",
+  "version": "2.1.0",
+  "description": "Complete C++ numerical computing toolkit - header-only library for vectors, matrices, ODE solvers, integration, and more",
+  "homepage": "https://github.com/zvanjak/MinimalMathLibrary",
+  "license": "MIT",
+  "supports": "!uwp"
+}

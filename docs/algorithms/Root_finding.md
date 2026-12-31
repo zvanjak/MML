@@ -124,8 +124,9 @@ interpolation overflow/underflow; they do not repair a function that itself retu
 nonfinite values, underflows to zero, or loses accuracy through subnormal rounding.
 
 When replacing `f` by `unit * f`, scale the absolute `f_tolerance` by `abs(unit)`;
-leave x tolerances unchanged. Tolerances are not automatically rescaled, and a zero
-`f_tolerance` still inherits the legacy tolerance. The plain overload has only one
+leave x tolerances unchanged. A given tolerance is not rescaled. A zero
+`f_tolerance` inherits the legacy tolerance, multiplied by the larger absolute end value
+when both end values are below one, so a function with small values is not taken for zero. The plain overload has only one
 fallback tolerance, so use a Detailed configuration to control x and residual units
 independently.
 
@@ -1359,6 +1360,8 @@ point, `z2`. Negative budgets, nonpositive/non-finite tolerances, and non-finite
 starting points report `InvalidInput`; non-finite sampled values or steps report
 `NumericalInstability`. A rejected non-finite step retains the last evaluated
 point and its matching residual rather than pairing a new point with an old value.
+The residual tolerance is absolute, so scale it with the function: for `1e-9 * (z*z + 2)` use a
+tolerance around `1e-19`. All other decisions (flat derivative, degenerate parabola) are relative.
 General polynomial roots are
 also available through the Laguerre, Durand-Kerner, companion-matrix, and
 low-degree polynomial APIs in `RootFindingPolynoms.h`.

@@ -20,6 +20,7 @@
 #include <mml/base/Function.h>
 
 #include "DerivationBase.h"
+#include "AdaptiveDerivative.h"
 #include "FirstDerivativeStencil.h"
 
 #include <functional>
@@ -1040,22 +1041,37 @@ namespace MML
 		}
 
 		/********************************************************************************************************************/
-		/********                          ADAPTIVE STEP SIZE DERIVATIVES (Aliases)                                  ********/
-		/********  These are aliases for Richardson extrapolation methods, which automatically                       ********/
-		/********  find the optimal step size through tableau-based refinement.                                     ********/
+		/********                          ADAPTIVE STEP SIZE DERIVATIVES                                            ********/
+		/********  Richardson extrapolation that starts from the scales 1 and |x| and shrinks the step until         ********/
+		/********  rounding error dominates. NDerRichardson and its relatives take one given first step instead.     ********/
 		/********************************************************************************************************************/
 
-		/// @brief Adaptive first derivative (alias for NDerRichardson).
-		/// @details Automatically finds optimal step size using Richardson extrapolation.
+		namespace Detail
+		{
+			/// Value and error of an adaptive derivative, or an exception when no finite derivative was found.
+			inline Real UnwrapAdaptiveDerivative(const AdaptiveDerivativeResult<1>& result, Real* error)
+			{
+				if (!std::isfinite(result.value[0]) || !std::isfinite(result.error[0]))
+					throw NumericalMethodError("Adaptive derivative: no finite derivative could be computed");
+				if (error) *error = result.error[0];
+				return result.value[0];
+			}
+		}
+
+		/// @brief Adaptive first derivative.
+		/// @details Automatically finds the step size using Richardson extrapolation.
 		///          This solves the fundamental problem of choosing h: too small causes
-		///          cancellation error, too large causes truncation error.
+		///          cancellation error, too large causes truncation error. Steps at which
+		///          the function is not finite (a nearby singularity) are skipped.
 		/// @param f Function to differentiate
 		/// @param x Point at which to evaluate derivative
 		/// @param error Output parameter for error estimate (optional)
 		/// @return Derivative estimate
 		static inline Real NDerAdaptive(const IRealFunction& f, Real x, Real* error = nullptr)
 		{
-			return NDerRichardson(f, x, MML::Real(0.1), error, 10, MML::Real(1.4));
+			ValidateFinite(x, "Adaptive derivative center");
+			return Detail::UnwrapAdaptiveDerivative(AdaptiveFirstDerivative<1>(
+				[&](Real t) { return VectorN<Real, 1>{f(t)}; }, x, {Real(1), std::abs(x)}), error);
 		}
 		template<RealFunctionCallable Function>
 			requires (!std::derived_from<std::remove_cvref_t<Function>, IRealFunction>)
@@ -1065,14 +1081,16 @@ namespace MML
 				[&](const IRealFunction& adapter) { return NDerAdaptive(adapter, x, error); });
 		}
 
-		/// @brief Adaptive second derivative (alias for NSecDerRichardson).
+		/// @brief Adaptive second derivative (see NDerAdaptive).
 		/// @param f Function to differentiate
 		/// @param x Point at which to evaluate second derivative
 		/// @param error Output parameter for error estimate (optional)
 		/// @return Second derivative estimate
 		static inline Real NSecDerAdaptive(const IRealFunction& f, Real x, Real* error = nullptr)
 		{
-			return NSecDerRichardson(f, x, MML::Real(0.1), error, 10, MML::Real(1.4));
+			ValidateFinite(x, "Adaptive derivative center");
+			return Detail::UnwrapAdaptiveDerivative(AdaptiveSecondDerivative<1>(
+				[&](Real t) { return VectorN<Real, 1>{f(t)}; }, x, VectorN<Real, 1>{f(x)}, {Real(1), std::abs(x)}), error);
 		}
 		template<RealFunctionCallable Function>
 			requires (!std::derived_from<std::remove_cvref_t<Function>, IRealFunction>)
@@ -1082,14 +1100,16 @@ namespace MML
 				[&](const IRealFunction& adapter) { return NSecDerAdaptive(adapter, x, error); });
 		}
 
-		/// @brief Adaptive third derivative (alias for NThirdDerRichardson).
+		/// @brief Adaptive third derivative (see NDerAdaptive).
 		/// @param f Function to differentiate
 		/// @param x Point at which to evaluate third derivative
 		/// @param error Output parameter for error estimate (optional)
 		/// @return Third derivative estimate
 		static inline Real NThirdDerAdaptive(const IRealFunction& f, Real x, Real* error = nullptr)
 		{
-			return NThirdDerRichardson(f, x, MML::Real(0.2), error, 10, MML::Real(1.4));
+			ValidateFinite(x, "Adaptive derivative center");
+			return Detail::UnwrapAdaptiveDerivative(AdaptiveThirdDerivative<1>(
+				[&](Real t) { return VectorN<Real, 1>{f(t)}; }, x, {Real(1), std::abs(x)}), error);
 		}
 		template<RealFunctionCallable Function>
 			requires (!std::derived_from<std::remove_cvref_t<Function>, IRealFunction>)

@@ -798,10 +798,12 @@ std::string result = buffer.str();
 - Tab-separated values
 - Header row with column names
 - Useful when data contains commas
+- Cells with tabs, quotes or line breaks are quoted
 
 #### Markdown Format
 - GitHub-flavored markdown tables
 - Perfect for README files
+- Line breaks inside a cell become `<br>`
 - Header with separator row
 - Pipe-delimited
 

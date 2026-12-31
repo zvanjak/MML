@@ -184,7 +184,7 @@ TEST_CASE("DuffingSystem - Construction", "[DynamicalSystem][Duffing]")
     
     REQUIRE(duffing.getDim() == 3);
     REQUIRE(duffing.getNumParam() == 5);
-    REQUIRE(duffing.isAutonomous() == false);  // Has driving term
+    REQUIRE(duffing.isAutonomous() == true);  // The forcing phase is a state variable
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////
@@ -411,8 +411,10 @@ TEST_CASE("PhaseSpaceAnalyzer - Poincare crossings use adaptive dense output", "
         system, Vector<Real>({1.0, 0.0}), section, 3, 0.5);
 
     REQUIRE(intersections.size() == 3);
+    // The crossings are after the default transient of 100, where neighbouring float times are 7.6e-6
+    // apart. At speed 1 the position cannot be closer to the section than that; two spacings are allowed.
     for (const auto& intersection : intersections) {
-        REQUIRE(intersection[0] == Approx(0.0).margin(TOL(1e-10, 5e-6)));
+        REQUIRE(intersection[0] == Approx(0.0).margin(TOL(1e-10, 1.6e-5)));
         REQUIRE(intersection[1] == Approx(1.0).epsilon(TOL(1e-8, 2e-4)));
     }
 }

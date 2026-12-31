@@ -416,6 +416,10 @@ Stream saves and loads restore the caller's locale, flags, precision, width,
 and fill character, including on errors and exceptions. Complex CSV cells are
 quoted so the component separator is not mistaken for a column separator.
 
+`nan`, `inf` and `-inf` can be loaded again. Every cell must be a complete number, so
+`1.5abc` is an error, and a failed load leaves the target matrix unchanged. Blank lines and
+a UTF-8 byte order mark are skipped. The number of rows is limited only by `LoadOptions`.
+
 ```cpp
 auto require = [](const IOResult& result) {
     if (!result.success)

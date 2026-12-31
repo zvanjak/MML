@@ -16,6 +16,7 @@
 #include <cmath>
 
 #include <mml/MMLBase.h>
+#include <mml/base/Geometry/GeometryBase/GeometryPoints.h>
 
 
 namespace MML {
@@ -31,6 +32,10 @@ namespace MML {
 	class Triangle {
 	private:
 		Real _a, _b, _c;
+
+		bool SidesEqual(Real first, Real second, Real eps) const {
+			return detail::GeometryLengthsEqual(first, second, std::max({_a, _b, _c}), eps);
+		}
 
 	public:
 		// Accessors
@@ -59,14 +64,13 @@ namespace MML {
 		Real Semiperimeter() const { return (_a + _b + _c) / MML::Real(2.0); }
 
 		Real Area() const {
-			Real s = Semiperimeter();
-			return sqrt(s * (s - _a) * (s - _b) * (s - _c)); // Heron's formula
+			return detail::GeometryTriangleArea(_a, _b, _c); // Heron's formula
 		}
 
 		// Angles (in radians) - using law of cosines
-		Real AngleA() const { return acos(std::clamp((_b * _b + _c * _c - _a * _a) / (2 * _b * _c), (Real)-1.0, (Real)1.0)); } // opposite to side a
-		Real AngleB() const { return acos(std::clamp((_a * _a + _c * _c - _b * _b) / (2 * _a * _c), (Real)-1.0, (Real)1.0)); } // opposite to side b
-		Real AngleC() const { return acos(std::clamp((_a * _a + _b * _b - _c * _c) / (2 * _a * _b), (Real)-1.0, (Real)1.0)); } // opposite to side c
+		Real AngleA() const { return detail::GeometryTriangleAngle(_b, _c, _a); }
+		Real AngleB() const { return detail::GeometryTriangleAngle(_a, _c, _b); }
+		Real AngleC() const { return detail::GeometryTriangleAngle(_a, _b, _c); }
 
 		// Altitudes (heights)
 		Real AltitudeToA() const { return MML::Real(2.0) * Area() / _a; }
@@ -82,13 +86,12 @@ namespace MML {
 		Real Inradius() const { return Area() / Semiperimeter(); }
 		Real Circumradius() const { return (_a * _b * _c) / (MML::Real(4.0) * Area()); }
 
-		// Classification
-		bool IsRight(Real eps = Precision::ShapePropertyTolerance) const {
-			Real a2 = _a * _a, b2 = _b * _b, c2 = _c * _c;
-			return std::abs(a2 + b2 - c2) < eps || std::abs(a2 + c2 - b2) < eps || std::abs(b2 + c2 - a2) < eps;
+		// Classification. The tolerances are relative to the longest side.
+		bool IsRight(Real eps = Precision::ShapePropertyTolerance) const { return detail::GeometryHasRightAngle(_a, _b, _c, eps); }
+		bool IsIsosceles(Real eps = Precision::ShapePropertyTolerance) const {
+			return SidesEqual(_a, _b, eps) || SidesEqual(_a, _c, eps) || SidesEqual(_b, _c, eps);
 		}
-		bool IsIsosceles(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_a - _b) < eps || std::abs(_a - _c) < eps || std::abs(_b - _c) < eps; }
-		bool IsEquilateral(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_a - _b) < eps && std::abs(_a - _c) < eps; }
+		bool IsEquilateral(Real eps = Precision::ShapePropertyTolerance) const { return SidesEqual(_a, _b, eps) && SidesEqual(_a, _c, eps); }
 		bool IsAcute() const {
 			Real a2 = _a * _a, b2 = _b * _b, c2 = _c * _c;
 			return (a2 + b2 > c2) && (a2 + c2 > b2) && (b2 + c2 > a2);
@@ -97,7 +100,7 @@ namespace MML {
 			Real a2 = _a * _a, b2 = _b * _b, c2 = _c * _c;
 			return (a2 + b2 < c2) || (a2 + c2 < b2) || (b2 + c2 < a2);
 		}
-		bool IsScalene(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_a - _b) > eps && std::abs(_a - _c) > eps && std::abs(_b - _c) > eps; }
+		bool IsScalene(Real eps = Precision::ShapePropertyTolerance) const { return !IsIsosceles(eps); }
 	};
 
 	/// @brief Circle defined by radius (coordinate-free)
@@ -162,7 +165,7 @@ namespace MML {
 			, _b(semiMinor) {}
 
 		bool IsValid() const { return _a > 0 && _b > 0; }
-		bool IsCircle(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_a - _b) < eps; }
+		bool IsCircle(Real eps = Precision::ShapePropertyTolerance) const { return detail::GeometryLengthsEqual(_a, _b, std::max(_a, _b), eps); }
 
 		Real Area() const { return Constants::PI * _a * _b; }
 
@@ -272,7 +275,7 @@ namespace MML {
 
 		// Construct from radius and chord height (sagitta)
 		static CircularSegment FromSagitta(Real radius, Real sagitta) {
-			Real angle = MML::Real(2.0) * acos(MML::Real(1.0) - sagitta / radius);
+			Real angle = MML::Real(4.0) * std::asin(std::sqrt(sagitta / radius / 2));
 			return CircularSegment(radius, angle);
 		}
 
@@ -281,7 +284,7 @@ namespace MML {
 		Real Area() const { return MML::Real(0.5) * _radius * _radius * (_angle - sin(_angle)); }
 		Real ArcLength() const { return _radius * _angle; }
 		Real ChordLength() const { return MML::Real(2.0) * _radius * sin(_angle / MML::Real(2.0)); }
-		Real Sagitta() const { return _radius * (MML::Real(1.0) - cos(_angle / MML::Real(2.0))); } // height of segment
+		Real Sagitta() const { return MML::Real(2.0) * _radius * POW2(std::sin(_angle / 4)); } // height of segment
 		Real Perimeter() const { return ArcLength() + ChordLength(); }
 	};
 
@@ -409,7 +412,7 @@ namespace MML {
 			, _height(height) {}
 
 		bool IsValid() const { return _width > 0 && _height > 0; }
-		bool IsSquare(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_width - _height) < eps; }
+		bool IsSquare(Real eps = Precision::ShapePropertyTolerance) const { return detail::GeometryLengthsEqual(_width, _height, std::max(_width, _height), eps); }
 
 		Real Area() const { return _width * _height; }
 		Real Perimeter() const { return MML::Real(2.0) * (_width + _height); }
@@ -459,7 +462,7 @@ namespace MML {
 
 		bool IsValid() const { return _a > 0 && _b > 0 && _angle > 0 && _angle < Constants::PI; }
 		bool IsRectangle(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_angle - Constants::PI / 2) < eps; }
-		bool IsRhombus(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_a - _b) < eps; }
+		bool IsRhombus(Real eps = Precision::ShapePropertyTolerance) const { return detail::GeometryLengthsEqual(_a, _b, std::max(_a, _b), eps); }
 		bool IsSquare(Real eps = Precision::ShapePropertyTolerance) const { return IsRectangle(eps) && IsRhombus(eps); }
 
 		Real Area() const { return _a * _b * sin(_angle); }
@@ -538,7 +541,7 @@ namespace MML {
 		}
 
 		bool IsValid() const { return _side > 0 && _d1 > 0 && _d2 > 0; }
-		bool IsSquare(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_d1 - _d2) < eps; }
+		bool IsSquare(Real eps = Precision::ShapePropertyTolerance) const { return detail::GeometryLengthsEqual(_d1, _d2, std::max(_d1, _d2), eps); }
 
 		Real Area() const { return MML::Real(0.5) * _d1 * _d2; }
 		Real Perimeter() const { return MML::Real(4.0) * _side; }
@@ -581,7 +584,7 @@ namespace MML {
 			, _height(height) {}
 
 		bool IsValid() const { return _a > 0 && _b > 0 && _height > 0; }
-		bool IsParallelogram(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_a - _b) < eps; }
+		bool IsParallelogram(Real eps = Precision::ShapePropertyTolerance) const { return detail::GeometryLengthsEqual(_a, _b, std::max(_a, _b), eps); }
 
 		Real Area() const { return MML::Real(0.5) * (_a + _b) * _height; }
 

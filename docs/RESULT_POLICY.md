@@ -182,7 +182,7 @@ not `std::vector<T>` (task wewi.3.4 migrates the Krylov solvers).
 ### Optimization and Krylov migration
 
 The canonical optimization results are `Minimization1DResult`, `MultidimOptimizationResult`
-and `LinearProgrammingResult`; the old type names remain deprecated aliases. All inherit
+and extension `LinearProgrammingResult` (MML-Packages `MML_Ext`); the old type names remain deprecated aliases. All inherit
 `IterativeResultBase`. Legacy optimization `iterations` mirrors `iterations_used`; a function
 evaluation count is never inferred from an iteration count.
 Nelder–Mead now reports actual simplex iterations in `iterations`/`iterations_used` and
@@ -201,11 +201,7 @@ immediately with its partial point, measured feasibility and `last_inner_status`
 the proxy is `NoEstimate`. With zero outer budget, the assessed starting point is
 returned without an inner status or computed step/proxy.
 
-LP `.status` is now `AlgorithmStatus`. Use `.lp_status` for `Optimal`, `Infeasible`,
-`Unbounded`, etc.; `ToAlgorithmStatus(LPStatus)` supplies the common classification.
-Phase-one budget exhaustion is `MaxIterationsExceeded`, not a proof of infeasibility.
-Every simplex outcome retains the current original-variable iterate and its measured primal
-constraint violation; an uncomputed basis condition number is `NoEstimate`.
+LP result policy moved to MML-Packages `docs/mml_ext/LinearProgramming.md`.
 
 Krylov APIs take `Vector<T>`, return `KrylovResult<T>`, and expose `.converged` (a boolean),
 `.iterations_used` and `.error_message`. `SolverResult<T>` and `SolverStatus` remain deprecated

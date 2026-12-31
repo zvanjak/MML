@@ -267,9 +267,11 @@ TEST_CASE("Callback accounting: Nelder Mead resets counts on reuse and validatio
 	const auto first = optimizer.Minimize(constant, VectorN<Real, 2>{0, 0});
 	CHECK(first.converged);
 	CHECK(first.function_evaluations == calls);
-	CHECK(first.iterations == 0);
-	CHECK(first.iterations_used == 0);
-	CHECK(calls == 3);
+	// Equal values alone are not a minimum: the simplex has to shrink as well
+	CHECK(first.iterations > 0);
+	CHECK(first.iterations_used == first.iterations);
+	CHECK(calls > 3);
+	const int completeCalls = calls;
 
 	calls = 0;
 	ScriptedObjective failed([&]() {
@@ -287,7 +289,7 @@ TEST_CASE("Callback accounting: Nelder Mead resets counts on reuse and validatio
 	CHECK(optimizer.getNumFuncEvals() == 0);
 	const auto reused = optimizer.Minimize(constant, VectorN<Real, 2>{0, 0});
 	CHECK(reused.function_evaluations == calls);
-	CHECK(calls == 3);
+	CHECK(calls == completeCalls);
 }
 
 TEST_CASE("Callback accounting: Nelder Mead batch budget semantics remain unchanged",
@@ -358,7 +360,7 @@ TEST_CASE("Callback accounting: every Nelder Mead public input form resets faile
 		NelderMead optimizer;
 		ScriptedObjective function([&]() { ++calls; return Real(1); });
 		const auto completed = optimizer.Minimize(function, VectorN<Real, 2>{0, 0});
-		CHECK(completed.function_evaluations == 3);
+		CHECK(completed.function_evaluations == calls);
 		calls = 0;
 		if (form == 0) {
 			CHECK_THROWS(optimizer.Minimize(function, VectorN<Real, 2>{0, 0}, Vector<Real>(1, 1)));
@@ -394,10 +396,11 @@ TEST_CASE("Callback accounting: Nelder Mead convenience and maximizing APIs reta
 			: form == 1 ? NelderMeadMaximize(function, start)
 			: form == 2 ? NelderMeadMinimize(function, start, config)
 			: NelderMeadMaximize(function, start, config);
-		CHECK(result.converged);
+		const bool limited = form >= 2;
+		CHECK(result.converged == !limited);
 		CHECK(result.function_evaluations == calls);
-		CHECK(calls == 3);
-		CHECK(result.iterations == 0);
+		CHECK((calls == 3) == limited);
+		CHECK((result.iterations == 0) == limited);
 	}
 }
 
@@ -458,7 +461,7 @@ TEST_CASE("Callback accounting: bounded Nelder Mead counts its final projected o
 		CHECK(calls == 4);
 		CHECK(result.iterations == 0);
 		CHECK(result.iterations_used == 0);
-		CHECK(result.converged == flat);
+		CHECK_FALSE(result.converged);
 		CHECK(result.fmin == (flat ? 1 : 3));
 	}
 }
@@ -706,17 +709,15 @@ TEST_CASE("Callback accounting: Powell direct custom-direction and config APIs c
 	}
 }
 
-TEST_CASE("Callback accounting: bounded Powell includes the final projected check",
+TEST_CASE("Callback accounting: bounded Powell counts every feasible sample",
 	"[callback-accounting][optimization-accounting][BoxPowell]")
 {
 	using namespace Optimization;
 	for (const int limit : {1, 200}) {
 		int calls = 0;
 		bool feasible = true;
-		VectorN<Real, 2> last;
 		ScalarFunctionFromStdFunc<2> function([&](const VectorN<Real, 2>& x) {
 			++calls;
-			last = x;
 			feasible = feasible && x[0] >= -2 && x[0] <= 2 && x[1] >= -2 && x[1] <= 2;
 			const Real sum = x[0] + x[1];
 			return 1 + sum * sum + (x[0] * x[0] + x[1] * x[1]) / 100;
@@ -728,8 +729,7 @@ TEST_CASE("Callback accounting: bounded Powell includes the final projected chec
 		const auto result = BoxConstrainedPowellMinimize(function, VectorN<Real, 2>{-1, 1}, bounds, config);
 		CHECK(result.function_evaluations == calls);
 		CHECK(feasible);
-		CHECK(result.xmin[0] == last[0]);
-		CHECK(result.xmin[1] == last[1]);
+		CHECK(result.fmin == function(VectorN<Real, 2>{result.xmin[0], result.xmin[1]}));
 		CHECK(result.iterations_used == result.iterations);
 		CHECK(result.iterations <= limit);
 	}

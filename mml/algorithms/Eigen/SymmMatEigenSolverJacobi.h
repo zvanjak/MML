@@ -128,8 +128,8 @@ namespace MML {
 			// as "already zero" must stay within the convergence tolerance, so the skip threshold
 			// is capped by the (scaled) tolerance; exact zeros are always skipped.
 			const Real scale = detail::SelfAdjointScale(maxAbs);
-			const Real tolScaled = tol / scale;
-			const Real zeroThresholdScaled = std::min(PrecisionValues<Real>::EigenSolverZeroThreshold, tolScaled);
+			const Real tolScaled = detail::SelfAdjointTolerance(tol, maxAbs) / scale;
+			const Real zeroThresholdScaled = std::min(PrecisionValues<Real>::EigenSolverZeroThreshold, tolScaled / n);
 			if (scale != 1)
 				for (int i = 0; i < n; i++)
 					for (int j = 0; j < n; j++)

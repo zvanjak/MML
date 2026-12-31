@@ -27,6 +27,8 @@
 #include <mml/base/Matrix/Matrix.h>
 #include <mml/base/ODESystemSolution.h>
 
+#include <algorithm>
+#include <sstream>
 #include <vector>
 
 #include <mml/algorithms/ODESolvers/ODESolverFixedStep.h>
@@ -103,6 +105,60 @@ namespace MML {
 		}
 	};
 
+	namespace BVPDetail {
+		/// Size of a component along a trajectory, and of its boundary value. Boundary residuals are compared
+		/// with it: an absolute tolerance accepts any guess when the solution is tiny, and cannot be reached
+		/// when it is large. Zero only if the residual is zero too.
+		inline Real BoundaryScale(const ODESystemSolution& solution, int component, Real target) {
+			Real scale = std::abs(target);
+			for (Real value : solution.getXValues(component)) {
+				if (!std::isfinite(value)) return std::numeric_limits<Real>::quiet_NaN();
+				scale = std::max(scale, std::abs(value));
+			}
+			return scale;
+		}
+
+		inline Real RelativeResidual(Real residual, Real scale) {
+			return residual == 0 ? Real(0) : residual / scale;
+		}
+
+		/// Whether the end of a trajectory ignores a change of the shooting parameters that changes the rest of it.
+		/// Such parameters are not determined by the boundary conditions. A problem without a solution then has
+		/// a meaningless one: the trajectory grows until any error at the end is small in comparison.
+		inline bool IsUndetermined(const ODESystemSolution& solution, const ODESystemSolution& shifted,
+			const std::vector<int>& targets, Real tolerance) {
+			// The integration errors and rounding errors at the end also change with the parameters.
+			const Real visible = std::max(tolerance, std::sqrt(std::numeric_limits<Real>::epsilon()));
+			bool changed = false;
+			for (int component : targets) {
+				const Vector<Real> first = solution.getXValues(component), second = shifted.getXValues(component);
+				if (first.size() != second.size()) return false;
+				Real largest = 0;
+				for (int i = 0; i < first.size(); ++i) {
+					const Real change = std::abs(second[i] - first[i]);
+					if (!std::isfinite(change)) return false;
+					largest = std::max(largest, change);
+				}
+				if (std::abs(second[first.size() - 1] - first[first.size() - 1]) > visible * largest) return false;
+				changed = changed || largest > 0;
+			}
+			return changed;
+		}
+
+		/// Shift of the parameters for IsUndetermined, in the direction of the initial guess.
+		inline constexpr Real DeterminacyShift = Real(0.1);
+
+		inline constexpr const char* UndeterminedMessage =
+			"The boundary conditions do not determine the shooting parameters: the end hardly depends on them. "
+			"The problem has no solution or infinitely many";
+
+		inline std::string Format(Real value) {
+			std::ostringstream stream;
+			stream << value;
+			return stream.str();
+		}
+	}
+
 	///////////////////////////////////////////////////////////////////////////////////////////
 	///                         SINGLE SHOOTING SOLVER                                      ///
 	///////////////////////////////////////////////////////////////////////////////////////////
@@ -144,7 +200,8 @@ namespace MML {
 		///
 		/// @param system      ODE system to solve (first-order system form)
 		/// @param numSteps    Number of integration steps (more = more accurate)
-		/// @param tolerance   Root-finding tolerance for boundary condition
+		/// @param tolerance   Tolerance of the boundary condition, relative to the largest absolute value of
+		///                    the target component along the solution
 		/// @param maxIter     Positive iteration limit for Brent refinement and each bracketing search
 		BVPShootingSolver(const IODESystem& system, int numSteps = 1000, Real tolerance = Precision::BVPTolerance, int maxIter = 100)
 			: _system(system)
@@ -182,7 +239,11 @@ namespace MML {
 			}
 
 			// Create the "defect function" that measures boundary condition error
-			// F(s) = y[targetIndex](t1) - targetValue, where s is the shooting parameter
+			// F(s) = y[targetIndex](t1) - targetValue, where s is the shooting parameter.
+			// It is divided by the size of that component, which changes neither its sign nor its root. The size
+			// is known from the boundary values, unless both are zero or the parameter is one of them.
+			const Real boundarySize = std::max(std::abs(targetValue),
+				targetIndex == shootingIndex ? Real(0) : std::abs(knownInitCond[targetIndex]));
 			auto defectFunc = [&](Real s) -> Real {
 				Vector<Real> initCond = knownInitCond;
 				initCond[shootingIndex] = s;
@@ -191,7 +252,8 @@ namespace MML {
 				auto sol = solver.integrate(initCond, t0, t1, _numSteps);
 
 				Vector<Real> finalState = sol.getXValuesAtEnd();
-				return finalState[targetIndex] - targetValue;
+				return BVPDetail::RelativeResidual(finalState[targetIndex] - targetValue, boundarySize > 0
+					? boundarySize : BVPDetail::BoundaryScale(sol, targetIndex, targetValue));
 			};
 
 			RealFunctionFromStdFunc F(defectFunc);
@@ -219,10 +281,22 @@ namespace MML {
 
 				// Use Brent's method to find the root
 				RootFinding::RootFindingConfig rootConfig;
-				rootConfig.tolerance = _tolerance;
+				rootConfig.f_tolerance = _tolerance;
 				rootConfig.max_iterations = _maxIterations;
-				const auto root = RootFinding::FindRootBrentDetailed(F, a, b, rootConfig);
+				// The boundary condition decides; the parameter is only limited by rounding.
+				rootConfig.x_tolerance = Precision::FewRoundingErrors * std::max(std::abs(a), std::abs(b));
+				auto root = RootFinding::FindRootBrentDetailed(F, a, b, rootConfig);
 				result.iterations = root.iterations_used;
+				// A parameter far smaller than its bracket can be resolved further.
+				while (root.status == AlgorithmStatus::Success && std::abs(root.function_value) > _tolerance &&
+					result.iterations < _maxIterations) {
+					const Real finer = Precision::FewRoundingErrors * (root.root != 0 ? std::abs(root.root) : rootConfig.x_tolerance);
+					if (finer >= rootConfig.x_tolerance / 2) break;
+					rootConfig.x_tolerance = finer;
+					rootConfig.max_iterations = _maxIterations - result.iterations;
+					root = RootFinding::FindRootBrentDetailed(F, a, b, rootConfig);
+					result.iterations += root.iterations_used;
+				}
 				if (root.status != AlgorithmStatus::Success && root.status != AlgorithmStatus::MaxIterationsExceeded) {
 					result.status = root.status;
 					result.failureReason = BVPFailureReason::RootFindingFailed;
@@ -243,7 +317,15 @@ namespace MML {
 
 				Vector<Real> finalState = result.solution.getXValuesAtEnd();
 				result.residual = std::abs(finalState[targetIndex] - targetValue);
-				result.converged = std::isfinite(result.residual) && result.residual <= _tolerance;
+				result.converged = BVPDetail::RelativeResidual(result.residual,
+					BVPDetail::BoundaryScale(result.solution, targetIndex, targetValue)) <= _tolerance;
+				if (result.converged) {
+					const Real guess = std::abs(shootGuess1 - shootingParam) > std::abs(shootGuess2 - shootingParam)
+						? shootGuess1 : shootGuess2;
+					initCond[shootingIndex] += BVPDetail::DeterminacyShift * (guess - shootingParam);
+					result.converged = !BVPDetail::IsUndetermined(result.solution,
+						solver.integrate(initCond, t0, t1, _numSteps), {targetIndex}, _tolerance);
+				}
 				if (result.converged) {
 					result.status = AlgorithmStatus::Success;
 					result.failureReason = BVPFailureReason::None;
@@ -251,6 +333,11 @@ namespace MML {
 					result.status = AlgorithmStatus::NumericalInstability;
 					result.failureReason = BVPFailureReason::NumericalInstability;
 					result.failureDetails = "Non-finite final boundary residual";
+				} else if (BVPDetail::RelativeResidual(result.residual,
+					BVPDetail::BoundaryScale(result.solution, targetIndex, targetValue)) <= _tolerance) {
+					result.status = AlgorithmStatus::ToleranceUnachievable;
+					result.failureReason = BVPFailureReason::RootFindingFailed;
+					result.failureDetails = BVPDetail::UndeterminedMessage;
 				} else if (root.status == AlgorithmStatus::MaxIterationsExceeded) {
 					result.status = AlgorithmStatus::MaxIterationsExceeded;
 					result.failureReason = BVPFailureReason::MaxIterationsExceeded;
@@ -307,10 +394,10 @@ namespace MML {
 	///
 	/// Standardized config object following API Standardization Phase 6 pattern.
 	struct BVPSolverConfig {
-		Real tolerance = Precision::BVPTolerance;          ///< Convergence tolerance
+		Real tolerance = Precision::BVPTolerance;          ///< Convergence tolerance, relative to the size of the target components
 		int max_iterations = 50;         ///< Maximum Newton iterations
 		int num_integration_steps = 1000; ///< Number of ODE integration steps
-		Real jacobian_delta = Precision::JacobianDelta;      ///< Step size for numerical Jacobian
+		Real jacobian_delta = Precision::JacobianDelta;      ///< Relative change for the numerical Jacobian
 		bool verbose = false;            ///< Enable verbose output
 
 		/// Default constructor
@@ -413,7 +500,8 @@ namespace MML {
 	/// 3. Solve F(s) = 0 using Newton-Raphson:
 	/// - Compute Jacobian J_ij = ∂F_i/∂s_j numerically
 	/// - Update: s_{n+1} = s_n - J^{-1} F(s_n)
-	/// 4. Iterate until ||F(s)|| < tolerance
+	/// 4. Iterate until ||F(s)|| <= tolerance, each component relative to its largest absolute value
+	///    along the solution
 	///
 	/// @tparam StepCalc ODE step calculator type
 	template<typename StepCalc = RungeKutta4_StepCalculator>
@@ -431,9 +519,11 @@ namespace MML {
 		///
 		/// @param system        ODE system
 		/// @param numSteps      Integration steps
-		/// @param tolerance     Convergence tolerance for ||F(s)||
+		/// @param tolerance     Convergence tolerance for ||F(s)||, each component relative to its largest
+		///                      absolute value along the solution
 		/// @param maxIter       Maximum Newton iterations
-		/// @param jacobianDelta Step size for numerical derivatives
+		/// @param jacobianDelta Relative step of a parameter for numerical derivatives. It is adapted when it
+		///                      changes the final state far less or far more than by this fraction
 		BVPShootingSolverND(const IODESystem& system, int numSteps = 1000, Real tolerance = Precision::BVPTolerance, int maxIter = 50,
 							Real jacobianDelta = Precision::JacobianDelta)
 			: _system(system)
@@ -494,6 +584,7 @@ namespace MML {
 				s[i] = config.unknownGuesses[i];
 
 			// Defect function: computes F(s) = final_state[targets] - target_values
+			Vector<Real> scale(n);	// of the last computed defect
 			auto computeDefect = [&](const Vector<Real>& params) -> Vector<Real> {
 				Vector<Real> initCond = knownInitCond;
 				for (int i = 0; i < n; ++i)
@@ -504,19 +595,27 @@ namespace MML {
 				Vector<Real> finalState = sol.getXValuesAtEnd();
 
 				Vector<Real> F(n);
-				for (int i = 0; i < n; ++i)
+				for (int i = 0; i < n; ++i) {
 					F[i] = finalState[config.targetIndices[i]] - config.targetValues[i];
+					scale[i] = BVPDetail::BoundaryScale(sol, config.targetIndices[i], config.targetValues[i]);
+				}
 
 				return F;
+			};
+			auto relativeNorm = [&](const Vector<Real>& defect) {
+				Vector<Real> relative(n);
+				for (int i = 0; i < n; ++i)
+					relative[i] = BVPDetail::RelativeResidual(defect[i], scale[i]);
+				return relative.NormL2();
 			};
 
 			// Newton-Raphson iteration
 			Vector<Real> F = computeDefect(s);
-			Real residualNorm = F.NormL2();
+			Real residualNorm = F.NormL2(), relativeResidual = relativeNorm(F);
 
 			for (int iter = 0; ; ++iter) {
 
-				if (residualNorm < _tolerance) {
+				if (relativeResidual <= _tolerance) {
 					result.converged = true;
 					result.status = AlgorithmStatus::Success;
 					result.failureReason = BVPFailureReason::None;
@@ -538,14 +637,32 @@ namespace MML {
 
 				// Compute Jacobian numerically: J_ij = ∂F_i/∂s_j
 				Matrix<Real> J(n, n);
+				const Vector<Real> currentScale = scale;
 				for (int j = 0; j < n; ++j) {
-					Vector<Real> s_plus = s;
-					s_plus[j] += _jacobianDelta;
-
-					Vector<Real> F_plus = computeDefect(s_plus);
+					Real step = _jacobianDelta * std::max(Real(1), std::abs(s[j]));
+					Vector<Real> s_plus = s, F_plus;
+					Real delta = 0;
+					// The units of the parameter are not known. A step that changes the final state by less
+					// than its rounding errors, or by much more than intended, is adapted.
+					for (int attempt = 0; ; ++attempt) {
+						s_plus[j] = s[j] + step;
+						delta = s_plus[j] - s[j];
+						F_plus = computeDefect(s_plus);
+						Real change = 0;
+						for (int i = 0; i < n; ++i)
+							change = std::max(change, BVPDetail::RelativeResidual(std::abs(F_plus[i] - F[i]),
+								currentScale[i] > 0 ? currentScale[i] : scale[i]));
+						if (!IsFinite(F_plus)) change = std::numeric_limits<Real>::infinity();
+						if (attempt >= 4 || (change >= _jacobianDelta / 30 && change <= _jacobianDelta * 1000)) break;
+						const Real factor = std::isfinite(change) ? _jacobianDelta / std::max(change, std::numeric_limits<Real>::epsilon())
+							: _jacobianDelta;
+						const Real adapted = std::max(step * factor, Precision::FewRoundingErrors * std::abs(s[j]));
+						if (!std::isfinite(adapted) || adapted == step) break;
+						step = adapted;
+					}
 
 					for (int i = 0; i < n; ++i)
-						J(i, j) = (F_plus[i] - F[i]) / _jacobianDelta;
+						J(i, j) = (F_plus[i] - F[i]) / delta;
 				}
 
 				// Solve J * delta_s = -F for delta_s
@@ -566,6 +683,7 @@ namespace MML {
 				// Recompute defect
 				F = computeDefect(s);
 				residualNorm = F.NormL2();
+				relativeResidual = relativeNorm(F);
 			}
 			
 			// Check if we exceeded max iterations without converging
@@ -573,8 +691,9 @@ namespace MML {
 				result.status = AlgorithmStatus::MaxIterationsExceeded;
 				result.failureReason = BVPFailureReason::MaxIterationsExceeded;
 				result.failureDetails = "Did not converge within " + std::to_string(_maxIterations) + 
-					" iterations. Final residual norm: " + std::to_string(residualNorm) + 
-					" (tolerance: " + std::to_string(_tolerance) + ")";
+					" iterations. Final residual norm: " + BVPDetail::Format(residualNorm) +
+					", relative to the solution: " + BVPDetail::Format(relativeResidual) +
+					" (tolerance: " + BVPDetail::Format(_tolerance) + ")";
 			}
 
 			// Store results
@@ -590,10 +709,26 @@ namespace MML {
 			ODESystemFixedStepSolver solver(_system, _stepCalc);
 			result.solution = solver.integrate(initCond, t0, t1, _numSteps);
 
+			if (result.converged && result.iterations > 0) {
+				for (int i = 0; i < n; ++i)
+					initCond[config.unknownIndices[i]] += BVPDetail::DeterminacyShift * (config.unknownGuesses[i] - s[i]);
+				if (BVPDetail::IsUndetermined(result.solution, solver.integrate(initCond, t0, t1, _numSteps),
+					config.targetIndices, _tolerance)) {
+					result.converged = false;
+					result.status = AlgorithmStatus::ToleranceUnachievable;
+					result.failureReason = BVPFailureReason::SingularJacobian;
+					result.failureDetails = BVPDetail::UndeterminedMessage;
+				}
+			}
+
 			return result;
 		}
 
 	private:
+		static bool IsFinite(const Vector<Real>& values) {
+			return std::all_of(values.begin(), values.end(), [](Real value) { return std::isfinite(value); });
+		}
+
 		/// @brief Result of linear system solve
 		struct LinearSolveResult {
 			bool success = false;      ///< Was the solve successful?
@@ -614,6 +749,11 @@ namespace MML {
 					Aug(i, j) = A(i, j);
 				Aug(i, n) = b[i];
 			}
+			// Each parameter has its own units, so a pivot is compared with the largest entry of its column
+			Vector<Real> columnScale(n);
+			for (int j = 0; j < n; ++j)
+				for (int i = 0; i < n; ++i)
+					columnScale[j] = std::max(columnScale[j], std::abs(A(i, j)));
 
 			// Forward elimination with partial pivoting
 			for (int k = 0; k < n; ++k) {
@@ -634,7 +774,7 @@ namespace MML {
 				}
 
 				// Check for singularity
-				if (std::abs(Aug(k, k)) < Precision::NumericalZeroThreshold) {
+				if (!(std::abs(Aug(k, k)) > Precision::NumericalZeroThreshold * columnScale[k])) {
 					result.success = false;
 					result.errorMessage = "Jacobian matrix is singular at row " + std::to_string(k) + 
 						" (pivot = " + std::to_string(Aug(k, k)) + ")";

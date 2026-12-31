@@ -15,6 +15,7 @@
 #include <vector>
 #include <complex>
 #include <limits>
+#include <type_traits>
 
 #include <mml/MMLBase.h>
 #include <mml/MMLExceptions.h>
@@ -257,17 +258,97 @@ namespace MML
 		// Matrix Functions (Power Series)
 		// ============================================================================
 
-		/// @brief Computes matrix exponential exp(A) via power series.
-		/// @details exp(A) = I + A + A²/2! + A³/3! + ... (truncated at n terms)
+		namespace Detail
+		{
+			/// Number of halvings that bring the infinity norm of a floating-point matrix to at most 1/8,
+			/// where ten series terms already reach rounding error. Exact element types are not scaled.
+			template<class Type>
+			int MatrixSeriesHalvings(const Matrix<Type>& a)
+			{
+				if constexpr (std::is_floating_point_v<Type> || std::is_same_v<Type, std::complex<float>> ||
+					std::is_same_v<Type, std::complex<double>> || std::is_same_v<Type, std::complex<long double>>) {
+					Real norm = 0;
+					for (int i = 0; i < a.rows(); i++) {
+						Real rowSum = 0;
+						for (int j = 0; j < a.cols(); j++) {
+							if (!IsFiniteValue(a(i, j)))
+								throw NumericInputError("Matrix function - entries must be finite");
+							rowSum += static_cast<Real>(std::abs(a(i, j)));
+						}
+						norm = std::max(norm, rowSum);
+					}
+					if (!std::isfinite(norm))
+						throw NumericalMethodError("Matrix function - matrix norm is not representable");
+					int exponent = 0;
+					static_cast<void>(std::frexp(norm, &exponent));		// norm < 2^exponent
+					return norm > 0 ? std::max(0, exponent + 3) : 0;
+				}
+				else
+					return 0;
+			}
+
+			/// a / 2^halvings
+			template<class Type>
+			Matrix<Type> HalveMatrix(const Matrix<Type>& a, int halvings)
+			{
+				Matrix<Type> ret(a);
+				if constexpr (!std::is_integral_v<Type>)
+					for (int k = 0; k < halvings; k++)
+						ret = ret * Type(0.5);
+				return ret;
+			}
+
+			/// Truncated series with positive terms (sign = 1: sinh, cosh) or alternating terms (sign = -1: sin, cos)
+			/// up to degree n of a small matrix, followed by the double-angle formulas.
+			template<class Type>
+			void MatrixSineCosine(const Matrix<Type>& a, int n, int sign, Matrix<Type>& sine, Matrix<Type>& cosine)
+			{
+				const int halvings = MatrixSeriesHalvings(a);
+				const Matrix<Type> x = halvings > 0 ? HalveMatrix(a, halvings) : a;
+				sine = Matrix<Type>(a.rows(), a.cols());
+				cosine = Matrix<Type>(a.rows(), a.cols());
+				cosine.SetIdentity();
+
+				Matrix<Type> power(x);
+				Type fact = Type(1);
+				for (int i = 1; i <= n; i++) {
+					fact *= ScalarDetail::ScalarFromInteger<Type>(i);
+					const bool negative = sign < 0 && (i / 2) % 2 == 1;
+					const Matrix<Type> term = negative ? Type(-1) * power / fact : power / fact;
+					if (i % 2 == 1)
+						sine += term;
+					else
+						cosine += term;
+					if (i < n)
+						power = power * x;
+				}
+
+				Matrix<Type> identity(a.rows(), a.cols());
+				identity.SetIdentity();
+				for (int k = 0; k < halvings; k++) {
+					// c - 1 = (sign) 2 s² avoids squaring the rounding error of a cosine close to 1
+					const Matrix<Type> square = sine * sine * Type(2);
+					sine = sine * cosine * Type(2);
+					cosine = sign < 0 ? identity - square : identity + square;
+				}
+			}
+		}
+
+		/// @brief Computes matrix exponential exp(A) via scaling, power series and repeated squaring.
+		/// @details exp(A) = (exp(A / 2^s))^(2^s), with exp(X) = I + X + X²/2! + ... (truncated at degree n).
+		/// Halving A until its norm is at most 1/8 makes ten terms enough for any A. Matrices of
+		/// exact element types (e.g. rationals) are not scaled and give the truncated series itself.
 		/// @tparam Type Element type
 		/// @param a Square matrix
-		/// @param n Number of terms in series expansion (default 10)
+		/// @param n Degree at which the series is truncated (default 10)
 		/// @return Matrix exponential exp(A)
 		template<class Type> 
 		static Matrix<Type> Exp(const Matrix<Type>& a, int n = 10)
 		{
+			const int halvings = Detail::MatrixSeriesHalvings(a);
+			const Matrix<Type> x = halvings > 0 ? Detail::HalveMatrix(a, halvings) : a;
 			Matrix<Type> ret(a.rows(), a.cols());
-			Matrix<Type> a_pow_n(a);
+			Matrix<Type> power(x);
 
 			Type fact = Type(1);
 			ret.SetIdentity();
@@ -275,112 +356,71 @@ namespace MML
 			for (int i = 1; i <= n; i++)
 			{
 				fact *= ScalarDetail::ScalarFromInteger<Type>(i);
-				ret += a_pow_n / fact;
+				ret += power / fact;
 
-				a_pow_n = a_pow_n * a;
+				if (i < n)
+					power = power * x;
 			}
+			for (int k = 0; k < halvings; k++)
+				ret = ret * ret;
 
 			return ret;
 		}
 
-		/// @brief Computes matrix sine sin(A) via power series.
-		/// @details sin(A) = A - A³/3! + A⁵/5! - ... (odd powers, alternating signs)
+		/// @brief Computes matrix sine sin(A).
+		/// @details Power series sin(A) = A - A³/3! + A⁵/5! - ... (truncated at degree n), applied after
+		/// halving A as in Exp and followed by the double-angle formulas.
 		/// @tparam Type Element type
 		/// @param a Square matrix
-		/// @param n Number of terms in series expansion (default 10)
-		/// @return Matrix sine sin(A)
+		/// @param n Degree at which the series is truncated (default 10)
 		template<class Type> 
 		static Matrix<Type> Sin(const Matrix<Type>& a, int n = 10)
 		{
-			Matrix<Type> ret(a.rows(), a.cols());		// initialized to zero matrix!
-			Matrix<Type> a_pow_n(a);
-			
-			Type fact = Type(1);
-			
-			for (int i = 1; i <= n; i += 2)
-			{
-				ret += a_pow_n / fact;
-				
-				a_pow_n = Type(-1) * a_pow_n * a * a;
-				fact *= ScalarDetail::ScalarFromInteger<Type>(i + 1) * ScalarDetail::ScalarFromInteger<Type>(i + 2);
-			}
-			return ret;
+			Matrix<Type> sine, cosine;
+			Detail::MatrixSineCosine(a, n, -1, sine, cosine);
+			return sine;
 		}
 
-		/// @brief Computes matrix cosine cos(A) via power series.
-		/// @details cos(A) = I - A²/2! + A⁴/4! - ... (even powers, alternating signs)
+		/// @brief Computes matrix cosine cos(A).
+		/// @details Power series cos(A) = I - A²/2! + A⁴/4! - ... (truncated at degree n), applied after
+		/// halving A as in Exp and followed by the double-angle formulas.
 		/// @tparam Type Element type
 		/// @param a Square matrix
-		/// @param n Number of terms in series expansion (default 10)
-		/// @return Matrix cosine cos(A)
+		/// @param n Degree at which the series is truncated (default 10)
 		template<class Type> 
 		static Matrix<Type> Cos(const Matrix<Type>& a, int n = 10)
 		{
-			Matrix<Type> ret(a.rows(), a.cols());
-			Matrix<Type> a_pow_n(a.rows(), a.cols());
-
-			Type fact = Type(1);
-			ret.SetIdentity();
-			a_pow_n.SetIdentity();
-
-			for (int i = 1; i <= n; i+=2)
-			{
-				a_pow_n = Type(-1) * a_pow_n * a * a;
-				fact *= ScalarDetail::ScalarFromInteger<Type>(i) * ScalarDetail::ScalarFromInteger<Type>(i + 1);
-
-				ret += a_pow_n / fact;
-			}
-			return ret;
+			Matrix<Type> sine, cosine;
+			Detail::MatrixSineCosine(a, n, -1, sine, cosine);
+			return cosine;
 		}
 
-		/// @brief Matrix hyperbolic sine: sinh(A) = (exp(A) - exp(-A)) / 2
-		/// Power series: sinh(A) = A + A³/3! + A⁵/5! + ...
+		/// @brief Computes matrix hyperbolic sine sinh(A) = (exp(A) - exp(-A)) / 2.
+		/// @details Power series sinh(A) = A + A³/3! + A⁵/5! + ... (truncated at degree n), applied after
+		/// halving A as in Exp and followed by the double-angle formulas.
+		/// @tparam Type Element type
 		/// @param a Square matrix
-		/// @param n Number of terms in series expansion
-		/// @return Matrix sinh(A)
+		/// @param n Degree at which the series is truncated (default 10)
 		template<class Type> 
 		static Matrix<Type> Sinh(const Matrix<Type>& a, int n = 10)
 		{
-			Matrix<Type> ret(a.rows(), a.cols());		// initialized to zero matrix
-			Matrix<Type> a_pow_n(a);
-			
-			Type fact = Type(1);
-			
-			// sinh(x) = x + x³/3! + x⁵/5! + ... (odd powers, all positive)
-			for (int i = 1; i <= n; i += 2)
-			{
-				ret += a_pow_n / fact;
-				
-				a_pow_n = a_pow_n * a * a;  // Next odd power
-				fact *= ScalarDetail::ScalarFromInteger<Type>(i + 1) * ScalarDetail::ScalarFromInteger<Type>(i + 2);
-			}
-			return ret;
+			Matrix<Type> sine, cosine;
+			Detail::MatrixSineCosine(a, n, 1, sine, cosine);
+			return sine;
 		}
 
-		/// @brief Matrix hyperbolic cosine: cosh(A) = (exp(A) + exp(-A)) / 2
-		/// Power series: cosh(A) = I + A²/2! + A⁴/4! + ...
+		/// @brief Computes matrix hyperbolic cosine cosh(A) = (exp(A) + exp(-A)) / 2.
+		/// @details Power series cosh(A) = I + A²/2! + A⁴/4! + ... (truncated at degree n), applied after
+		/// halving A as in Exp and followed by the double-angle formulas.
+		/// @tparam Type Element type
 		/// @param a Square matrix
-		/// @param n Number of terms in series expansion
-		/// @return Matrix cosh(A)
+		/// @param n Degree at which the series is truncated (default 10)
 		template<class Type> 
 		static Matrix<Type> Cosh(const Matrix<Type>& a, int n = 10)
 		{
-			Matrix<Type> ret(a.rows(), a.cols());
-			Matrix<Type> a_pow_n(a.rows(), a.cols());
-
-			Type fact = Type(1);
-			ret.SetIdentity();
-			a_pow_n.SetIdentity();
-
-			// cosh(x) = 1 + x²/2! + x⁴/4! + ... (even powers, all positive)
-			for (int i = 2; i <= n; i += 2)
-			{
-				a_pow_n = a_pow_n * a * a;  // Next even power
-				fact *= ScalarDetail::ScalarFromInteger<Type>(i - 1) * ScalarDetail::ScalarFromInteger<Type>(i);
-
-				ret += a_pow_n / fact;
-			}
-			return ret;
+			Matrix<Type> sine, cosine;
+			Detail::MatrixSineCosine(a, n, 1, sine, cosine);
+			return cosine;
 		}
 
 		// ============================================================================

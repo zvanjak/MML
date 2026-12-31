@@ -1,12 +1,461 @@
 // Changes through versions
 
-Version 1.2.1 - To be released
+Version 2.1 - Released on 2026-12-31
+================================================================================
+
+Changes since 2.0.3. The core library gets smaller: optional subsystems moved to
+MML-Packages. The ids in brackets are Beads tasks.
+
+BREAKING CHANGES
+--------------------------------------------------------------------------------
+
+  Moved from MML core to MML-Packages. Namespaces are unchanged: link MML_Ext and
+  change the include prefix from mml/ to mml_ext/. There are no forwarding headers,
+  and these types are no longer in the single header, which goes from 110,260 to
+  100,472 lines.
+
+    - Graphs: base/Graph.h and algorithms/Graphs/ (nkut2)
+    - Linear programming: algorithms/Optimization/LP/ (x04ym)
+    - Combinatorics.h, NumberTheory.h, Rational.h (ta24c)
+    - Lie groups (aggregate header renamed to LieGroups_base.h), typed differential
+      geometry, vector spaces, Rank1Tensor, Geodesic (z0hgy)
+
+CORRECTNESS FIXES
+--------------------------------------------------------------------------------
+
+  Statistics (wewi.16)
+    - Densities at the ends of their range and for extreme arguments are right; some
+      were 0 or NaN
+    - Small probabilities, large degrees of freedom and large counts keep their digits
+    - Beta samples work for small parameters
+  Fourier (wewi.17)
+    - Long transforms no longer lose 3 to 4 digits
+    - The Kaiser window is right for large beta
+  Adaptive integration (wewi.18)
+    - Integrals with many oscillations, such as sin^2(1000x), are refined to the end
+    - Singularities at the end of the range, such as 1/sqrt(x-1) on [1,2], give the
+      best available value instead of an exception
+    - 2D and 3D: reversed bounds change the sign; they gave 0. Only the axis with the
+      largest error is divided, so 1/sqrt(x) over the unit square converges
+    - Precision::IntegrationStagnationLimit is removed. New: IntegrationMinNodeDistance,
+      IntegrationAxisErrorFraction, IntegrationMaxEvaluations and IntegrationMaxDepth
+  ODE and DAE events (wewi.19)
+    - Two crossings of one event function inside a step are both found
+    - Restart events pile up without a crossing being lost: a bouncing ball stays above
+      the floor, and the integration ends with Stalled when it cannot continue
+    - Simultaneous events are all handled, also when one of them restarts the solver
+    - The time tolerance is no longer compared with the value of the event function
+  Vector calculus (wewi.21, wewi.25, wewi.26)
+    - InverseRadialForceField* and InverseRadialPotentialForceField* are minus the
+      gradient of the potential C/r, as documented: C < 0 attracts. They had the opposite
+      sign, so the default gravity repelled. Code that made up for this must change the sign
+    - InfinitePlaneCurrentField follows the right-hand rule: its default direction above
+      the plane is -y for a current along +x
+    - Gradient, divergence, curl, Laplacian and covariant derivatives find their own step,
+      so they work close to a singularity and in SI units. The Laplacian of ln r at r=0.01
+      gave 61 instead of 0. They need about twice as many evaluations; an explicit
+      derivative order keeps the fixed step
+    - Spherical operations work for every r above the singularity tolerance; the Laplacian
+      failed for r <= 1e-6
+    - Path lengths, masses and line integrals are adaptive by default and evaluate the
+      curve only inside the range, so y = sqrt(1-x^2) on [-1,1] has a length. An explicit
+      IntegrationMethod keeps the classic rules
+    - The flux through a parametric surface is adaptive with an error estimate. A given
+      grid (numU, numV) keeps the midpoint rule
+  Surface curvature (wewi.24)
+    - MeanCurvature and PrincipalCurvatures are positive where a surface bends away from
+      its normal, as documented: 1/R for a sphere. They had the opposite sign, so k1 and
+      k2 also change places. The fundamental forms are the same as before
+  Optimization (wewi.20)
+    - Nelder-Mead converges only when the simplex is small too, and checks each minimum
+      with a restart. This takes more function evaluations
+    - Powell within bounds searches inside the bounds and no longer stops at wrong points
+    - BFGS, L-BFGS and conjugate gradients report Stalled instead of success when the
+      line search fails away from a minimum
+  Dynamical systems (wewi.22)
+    - Regular motion, such as a pendulum or a limit cycle, is no longer reported as
+      chaotic: the deviation must also grow 100 times in the second half of the run
+    - Lyapunov exponents of the double pendulum are computed; the step size collapsed.
+      It has an exact Jacobian now
+    - Bifurcation maxima are located exactly instead of taken from the output points, and
+      a state at rest gives one value instead of up to about 200
+    - Van der Pol and Chua no longer start at an equilibrium by default, and Henon-Heiles
+      starts with the given energy
+    - isAutonomous, isDissipative and hasAnalyticalJacobian are right for all models, and
+      analyticalLyapunov for all parameters (NaN where no formula is known)
+  Adaptive ODE steppers (wewi.23)
+    - A component at zero no longer forces tiny steps: absolute errors up to one rounding
+      unit of 1 are accepted
+  Sparse matrices and solvers (wewi.27)
+    - solvePoisson2D is right when nx and ny differ; it used the x spacing for both
+      directions, which gave 0.40 instead of 1.00 on a 41 x 21 grid
+    - Results no longer depend on the units. A right-hand side near 1e-15 gave x = 0 and
+      success: SolverConfig::absTolerance is now 0 by default. IsSymmetric is relative to
+      the matrix, so a small nonsymmetric matrix no longer goes to conjugate gradients,
+      and validateSPD notices a large one. Jacobi and ILU(0) divide by small pivots
+    - GMRES applies the preconditioner on the right side and stops by the residual of the
+      system itself. For a singular matrix it keeps the best iterate instead of numbers
+      around 1e16
+    - Conjugate gradients and BiCGSTAB restart from the true residual when rounding errors
+      or a breakdown stop them early
+    - CSC element access checks its indices, CSC to CSR keeps stored zeros, and Norm1 and
+      NormInf return NaN for a matrix with NaN
+  Computational geometry (wewi.28)
+    - Results no longer depend on the unit of length: 2D hulls, polygon clipping, segment
+      intersection, ray-triangle hits, IsConvex and Centroid had absolute tolerances that
+      were wrong for coordinates around 1e-6 and smaller
+    - Union and difference of convex polygons are exact, as documented; both returned a
+      convex hull. A union of polygons without common area gives both of them, and a
+      difference comes in pieces (A - B needs only B to be convex)
+    - Clip regions can be clockwise; they gave an empty result
+    - A pentagram is not convex. Areas and centroids keep their digits far from the origin
+    - Voronoi cells list all their vertices counter-clockwise; about 1 in 9 cells missed
+      some, and about a third of the bounded ones were clockwise
+    - 3D hulls fill neighbors, have corners only, and work for more than 46,340 points.
+      Coplanar points give their whole polygon with two sides instead of one triangle.
+      Centroid is the center of mass, and Contains works for hulls without volume
+    - The smallest enclosing circle no longer overflows the stack for 200,000 points
+  Automatic differentiation (yk7q)
+    - Forward mode: sqrt at 0 and asin, acos at -1 and 1 no longer make the derivatives
+      by other variables NaN. For sqrt(x) + y at x = 0, the derivative by y is 1
+    - The slope of tanh keeps its digits for large |x|; it was wrong by 30% at 18.5 and
+      0 from 20 on
+    - The slope of atan2 is right for arguments whose squares overflow or underflow
+    - The slopes of asin and acos keep their digits near -1 and 1
+  Special functions, polynomials and matrix functions (wewi.29)
+    - ErfInv is right near -1 and 1; it was off by 0.3% at 1 - 1e-13 and by 10% closer
+      to 1
+    - Digamma, Trigamma, Dawson and the Airy functions reach working precision; they
+      had 6 to 11 digits. En(infinity) is 0 and Fresnel integrals work for every size
+      of x
+    - Csc, Ctg, Csch and Ctgh are computed for every tiny x; they threw. They still
+      throw at their poles
+    - Sin, Cos, Sinh, Cosh and Exp of a matrix scale it first, so norms far above 1
+      are right
+    - poldiv may write into its own operands. m *= m(0,0), v /= v[0] and
+      eraseValue(v[0]) use the old value for every element
+    - Print functions leave precision and flags of the stream unchanged
+    - Monotone cubic and Akima interpolation work for data around 1e-170. The angle
+      and axis of a rotation by 1e-9 are kept; the angle was 0
+  Eigenvalues and linear algebra (wewi.30)
+    - Badly scaled matrices are balanced first. The companion matrix with the
+      eigenvalues 1000, 2000, 3000 and 5000 gave 5000.9 and reported success
+    - Eigenvectors of matrices with repeated or zero eigenvalues are right; residuals
+      went up to 0.006. Rare stops at rounding level are gone, and the complex solver
+      no longer stalls on cyclic permutations
+    - Symmetric and Hermitian solvers use relative tolerances; matrices around 1e-12
+      came back with their diagonal as eigenvalues
+    - IsSymmetric and the other structure predicates of MatrixAlg, rank, definiteness
+      and IsNilpotent do not depend on the unit. A rotation times 1e-11 counted as
+      symmetric
+    - Direct solvers judge a pivot by its own row or column. BandDiagonalSolver no
+      longer reads outside the band
+    - LinearSystem reports the same consistency for every unit of the right side
+  Root finding and curve fitting (wewi.31)
+    - Laguerre, Bairstow, companion matrix, quartic and cubic roots do not depend on
+      the unit of x. Roots around 1000 or 0.001 were silently wrong
+    - Root finders with the default tolerance work for functions with small values;
+      every point counted as a root
+    - Polynomial fits do not depend on the unit of x; columns were dropped as
+      dependent
+  Integration and derivatives (wewi.32)
+    - Gauss-Jacobi, Gauss-Laguerre and Gauss-Hermite rules come from the Golub-Welsch
+      algorithm. Some rules had a node twice: Jacobi with n=3, a=5, b=-0.9 lost 99% of
+      the weight
+    - Integrals that are zero by symmetry converge in 1D, 2D, 3D and on infinite
+      ranges; they threw. The tolerance is relative to the integral of |f|, which is
+      reported as absolute_integral
+    - The error estimate of Romberg covers integrands such as sqrt(x); it was 500
+      times too small
+    - NDerAdaptive finds its own step. For 1/x at 0.001 it gave 296 instead of -1e6.
+      Numerical Jacobians scale their step with the coordinate
+  Curves, metrics and geometry (wewi.33)
+    - Christoffel symbols, Riemann, Ricci and coordinate Jacobians find their own
+      step. Flat space at r=0.001 had the Ricci scalar -7.9/r^2
+    - Curvature and torsion do not depend on the speed of the parameter; the torsion
+      of a helix run through in 0.001 was 0
+    - IsRight, IsIsosceles and IsEquilateral are relative: all triangles with sides
+      around 1e-6 were right and equilateral. Thin triangles keep the digits of area
+      and angles
+    - Tetrahedron.Circumradius was 0 unless the tetrahedron was regular. Circumcenters
+      far from the origin, small spheroids, thin circular segments and centers of
+      small meshes are right
+    - Interval holes at multiples of a period are recognized far from 0
+  ODE and DAE solvers (wewi.34)
+    - About 1% of ordinary intervals made the adaptive integrators throw, because
+      rounding left a last step that was too small
+    - Output between the steps of Bulirsch-Stoer and Cash-Karp is as accurate as the
+      steps. With a tolerance of 1e-10 it was off by 1e-4. This takes additional
+      evaluations, which are counted
+    - Tiny states are controlled by the relative tolerance; a decay from 1e-20 could
+      grow by 1e25
+    - The Newton tolerance of the stiff and DAE solvers is relative to the solution.
+      From 1e-6 the result was wrong by a factor of 37, and from 1e9 the solver failed
+    - Fixed-step solvers do not collect rounding errors in the time and reject a step
+      count below 1. Steps down to 1e-15 are allowed when the interval is that short
+    - Shooting methods scale the change of their unknowns
+  Statistics, optimization and analyzers (wewi.35)
+    - Histograms do not depend on the unit; data around 1e-19 got one bin. The last
+      edge equals the largest value, and unsorted or NaN edges are rejected
+    - Percentiles, quartiles, range and mode reject NaN; the result was arbitrary.
+      Rank correlation computes its significance for every level, not only for 0.05
+      and 0.01
+    - BracketMinimum and L-BFGS work for functions with tiny values
+    - RealFunctionAnalyzer reports a flat root once and the minimum of x^4 as a
+      minimum. RealFunctionComparer includes the end point in maxima and does not hide
+      NaN
+    - Fixed points of slow systems are solved for; every start point was accepted.
+      Stability is judged relative to the largest eigenvalue
+  Saving, loading and printing (wewi.36)
+    - Text and CSV matrices with nan or inf, or with more than 100,000 rows, can be
+      loaded again. 1.5abc is an error; it was read as 1.5. A failed load leaves the
+      target unchanged, and a wrong size in the header no longer allocates huge memory
+    - Serializer functions restore the format of the caller's stream. GetAsString
+      keeps all digits, so FilterRows compares exact numbers
+    - TSV export quotes tabs and line breaks, and Markdown export writes line breaks
+      as <br>
+  Surfaces and elliptic integrals (wewi.37)
+    - Tangents, normals and curvatures of surfaces find their own step, so the parameters
+      can have any unit. On a torus with parameters in units of 1e-6 the Gaussian
+      curvature was 6e-8 times the right value. They need more evaluations of the surface
+    - ADSurface has a normal in any unit; small surfaces threw DomainError
+    - Comp_ellint_1 is infinite at |k| = 1 and throws DomainError beyond, on every
+      platform. It gave NaN, or a large number without the C++17 special functions
+  DAE and boundary value solvers (wewi.38)
+    - Nonlinear constraints work with the default settings. Backward Euler, BDF2, BDF4,
+      Radau IIA and adaptive Backward Euler stopped at newton_tol = 1e-8 and then refused
+      the step, because constraint_tol is 1e-10
+    - Rounding errors of the time no longer add a last step of 1e-16, which spoiled spline
+      interpolation of the solution. The linearly implicit solver ends exactly at t_end
+    - Integration with events halves the step after a Newton failure; it gave up
+    - Numerical DAE Jacobians adapt their step, so variables in small units and terms such
+      as sqrt(x) near zero work. They need about twice as many evaluations; a given step
+      is used as before
+    - Shooting methods judge the boundary condition relative to the size of the solution.
+      A solution of size 1e-12 was replaced by zero and reported as converged, and one of
+      size 1e6 or more was reported as not converged. The starting slope is resolved to
+      rounding errors, also when it is far smaller than its bracket
+    - Shooting methods report boundary conditions that do not determine the unknown initial
+      values, such as y'' = -y with y(0) = 0 and y(pi) = 1
+  Complex analysis (wewi.39)
+    - ArgumentPrinciple and CountZeros work on circles of every size. With a radius of 1e-9
+      they certified 0 zeros and poles whatever was inside, and from about 1e-3 they threw
+    - ComplexStep2 returns the second derivative; with its default step the result was 0
+      for almost every function. The step has the scale of x now, about 0.002
+    - FindRootNewtonComplex and FindRootMuller work for functions with small values, such as
+      1e-9 (z^2 + 2), and for roots around 1e12
+    - The default step of ResidueSimplePole grows with |z0|: at 1e6 the residue was off by
+      0.1%, and from about 1e9 it threw
+    - The default tolerances of Residue, ArgumentPrinciple and CountZeros can be reached with
+      Real = float; they always threw
+
+PERFORMANCE
+--------------------------------------------------------------------------------
+
+  - Fixed-step ODE solvers keep their work vectors between steps: 3 to 12 times faster,
+    with the same results. Step calculators can override the new optional method
+    calcStepWithWorkspace
+  - 3D convex hulls take O(n log n) typically instead of O(n^2)
+  - 1D integration is 2 to 2.7 times faster; Gauss-Kronrod results can differ in the
+    last digits
+
+PLATFORMS AND PACKAGING
+--------------------------------------------------------------------------------
+
+  - Builds with Visual C++ 19.52, which warns about ignored std::frexp results
+    (wewi.13)
+  - The bundled visualizers are updated from MML_Visualizers; the run_* sample
+    scripts are only in that repository
+  - Notices for the Microsoft DirectX libraries and the Mesa OpenGL library that come
+    with the Windows Qt visualizers
+  - CMake, vcpkg and Conan packages carry version 2.1.0; they said 1.0.0 before
+  - The Ubuntu and Windows checks run on master again
+
+Version 2.0.3 - Released on 2026-11-11
+================================================================================
+
+Repairs after a deep analysis of the whole library (GPT-Sol-6.1, epic znmi).
+
+CORRECTNESS FIXES (selection)
+--------------------------------------------------------------------------------
+
+  Linear algebra
+    - Hessenberg reduction keeps similarity for badly scaled matrices (rmyp)
+    - The automatic solver no longer treats an approximately triangular matrix as
+      exactly triangular (uiyw)
+  Calculus and integration
+    - Error estimates of higher and mixed derivatives (smbn.2)
+    - Global error, status and work limits in adaptive integration (94lb)
+  ODE and DAE
+    - Bulirsch-Stoer reaches its stated order again (2y7d)
+    - Adaptive solvers reject nonfinite states and respect the largest step (wbtf.1)
+    - Actual counts of right-hand-side calls and rejected steps (c7f30, hyw6)
+  Statistics and special functions
+    - Accurate tails for the gamma, beta, normal and related distributions
+      (46yw, v8mm.10, v8mm.11)
+    - Accurate elliptic E near unit modulus on every standard library (42m24)
+  Fourier, geometry and systems
+    - Normalized Fourier transforms no longer overflow without need (rurx)
+    - Voronoi, circle and distance calculations work at very large and very small
+      scales (wja41, 2isc, f0bg.4)
+    - The full Lyapunov spectrum keeps its order (6cnc)
+  Data files
+    - DataLoader reports numbers it cannot convert instead of changing them (pn45)
+    - Quoted CSV fields may contain line breaks (407h)
+
+CORRECTNESS FIXES (GPT-Sol-6.1 algorithms analysis, epic znmi)
+--------------------------------------------------------------------------------
+
+  - ODE/DAE event detection (hrdm): every zero crossing inside one accepted
+    step is now located and reported in integration-path order (several
+    Continue events per step were previously collapsed to the first one);
+    sign changes use direct sign tests via EventSignChange() instead of the
+    product g0*g1 < 0, which underflowed for tiny event functions; a DAE root
+    search that exhausts max_root_iterations now fails with
+    MaxIterationsExceeded instead of returning a midpoint time paired with a
+    state from a different time.
+  - AStarPath (gvnh): closed vertices whose g-score improves are reopened, so
+    the returned path and totalWeight agree and are optimal for any
+    admissible heuristic (consistency is no longer silently required).
+  - BFGS / L-BFGS (zp7v): line searches are bounded, nonfinite trial values
+    contract the step before interpolation, the Wolfe zoom uses safeguarded
+    quadratic interpolation (badly scaled convex problems are now solved),
+    and a failed line search reports AlgorithmStatus::Stalled instead of
+    treating an unchanged objective as convergence. Step collapse below the
+    x-resolution along a finite descent direction still counts as
+    convergence (NR TOLX).
+  - Scalar minimization (seds): GoldenSectionSearch gained a maxIter budget
+    (Minimization1DConfig::max_iterations is now honored) and an absolute
+    floor so a minimum at x = 0 terminates; Brent and golden section reject
+    nonfinite samples and validate bracket geometry; LineMinimizer throws
+    MultidimOptimizationError when bracketing or Brent fails.
+  - Self-adjoint eigensolvers (uk6l): Jacobi, Hermitian Jacobi and
+    symmetric QR scale extreme-magnitude matrices by a power of two,
+    symmetrize as 0.5*a + 0.5*b, use overflow-safe off-diagonal norms and
+    report NumericalInstability (never converged == true) for nonfinite data
+    or results; ClassifyDefiniteness refuses to classify a nonfinite
+    spectrum instead of calling it ZeroSemidefinite.
+
+PLATFORMS
+--------------------------------------------------------------------------------
+
+  - Repairs for float, double and long double with Visual C++ on Windows, GCC
+    and Clang on Ubuntu, and Clang on macOS, including GCC 15 (cxdri)
+  - Compiler warnings in MML's own code are errors (npms)
+
+Version 2.0.2 - Released on 2026-11-11
+================================================================================
+
+Repairs and clearer interfaces after a deep analysis by three models (epic wewi).
+Old and new spellings side by side: docs/MIGRATION_GUIDE_1_2_to_2_0.md, section
+"Version 2.1 update".
+
+BREAKING CHANGES
+--------------------------------------------------------------------------------
+
+  Moved out of MML core
+    - Finite and discrete algebra: base/Algebra/, to MML-Packages (wewi.10.1)
+    - Function spaces and the collocation BVP framework, to MML-Packages (wewi.10.3)
+    - Showcase curves and surfaces (butterfly, Klein bottle, Dini, Enneper and
+      others), to the test data (wewi.10.5)
+
+  Names and results
+    - The global aliases Real and Complex and the REAL(...) macro are gone; use
+      MML::Real and MML::Complex (wewi.11.8, docs/ScalarNamespaceMigration.md)
+    - Plain integration functions return the value and throw ConvergenceError when
+      the result is not usable. The ...Detailed functions return one shared result
+      type, and conversions from a result to a number are explicit (wewi.3.3)
+    - Serializers, loaders and the visualizer launcher report through one IOResult,
+      which the compiler warns about when it is ignored (wewi.3.5)
+    - Matrix inversion is MatrixAlg::Inverse(matrix); the container methods are
+      removed (wewi.11.5)
+    - IParametrized::setParams throws when the number of parameters is wrong; it
+      used to drop or skip values silently (wewi.6.4)
+    - One naming convention for the whole library (docs/CONTRACT_POLICY.md section
+      11). Most 2.0 spellings still work as [[deprecated]] aliases (wewi.5)
+    - Rosenbrock23Solver is now ROS2Solver, the method it always was (wewi.1.9)
+
+NEW
+--------------------------------------------------------------------------------
+
+  - Adaptive RODAS4 solver for DAEs, SolveDAERODAS4 (wewi.7.4)
+  - Integration backwards in time in every ODE and DAE solver (wewi.7.1)
+  - Backward Euler and BDF2 retry with smaller steps when Newton fails, instead of
+    stopping (wewi.7.3)
+  - Parallel 1D integration, IntegrateParallel (0jc6.2), and parallel Monte Carlo
+  - Least squares with a full covariance matrix, FitGeneralizedLinear (m7up)
+  - Exact Christoffel symbols for the built-in metrics (wewi.8.2)
+  - Optional automatic differentiation in geometry and field operations (wewi.8.4)
+  - Written policies for results, tolerances and naming: docs/RESULT_POLICY.md,
+    docs/TOLERANCE_POLICY.md, docs/CONTRACT_POLICY.md
+
+CORRECTNESS FIXES (selection)
+--------------------------------------------------------------------------------
+
+  - The general EigenSolver could return wrong eigenvalues marked as converged (5372)
+  - False breakdowns in the Krylov solvers (wewi.2.3)
+  - Fixed Gauss-Kronrod rules no longer claim convergence they did not test (xfoj)
+  - SolveQuadratic returned NaN for a double root at zero (0957)
+  - Newton falls back to bisection when it leaves the bracket (wewi.1.7)
+  - The Poincare section search always ends (sgho)
+  - Text files keep full precision and do not depend on the system locale (wewi.1.4)
+
+Version 2.0.1 - Released on 2026-10-10
+================================================================================
+
+Updated the bundled visualizers. The library itself is the same as in 2.0.0.
+
+Version 2.0.0 - Released on 2026-10-09
+================================================================================
+
+RELEASE 2.0 CULL - BREAKING CHANGES (epic MinimalMathLibrary-ya0v)
+--------------------------------------------------------------------------------
+
+Extension functionality moved to the MML-Packages repository to keep the MML
+core lean (single-header MML.h reduced from 102,611 to 99,855 raw lines).
+All moved APIs keep their namespaces - migration is: add MML-Packages, switch
+the include path to <mml_ext/...>.
+
+  Removed from MML core                     -> New home (MML-Packages)
+  ------------------------------------------------------------------------
+  Optimization/LP/RevisedSimplexSolver.h    -> include/mml_ext/algorithms/Optimization/LP/
+  Statistics/StatisticsHypothesis.h         -> include/mml_ext/algorithms/Statistics/
+    (OneSample/TwoSample/Welch/Paired t-tests, chi-square tests, one-way ANOVA)
+  Statistics/StatisticsConfidence.h         -> include/mml_ext/algorithms/Statistics/
+    (confidence intervals for mean, differences, proportions, paired data)
+  Statistics/StatisticsRank.h               -> include/mml_ext/algorithms/Statistics/
+    (Spearman/Kendall rank correlation with significance tests)
+  Graphs/GraphSpectral.h                    -> include/mml_ext/algorithms/Graphs/
+    (Laplacian eigenvalues, algebraic connectivity, centralities, PageRank,
+     density, clustering coefficient, diameter, average path length)
+  Optimization/SimulatedAnnealing.h         -> RETIRED; use the richer
+    MML-Packages optimization/SimulatedAnnealing.h (pluggable cooling
+    schedules, neighbor generators, observers, seeded reproducibility)
+
+BEHAVIOR CHANGE
+--------------------------------------------------------------------------------
+
+  - SolveLP() now routes to the full-tableau SimplexSolver (previously the
+    revised simplex). Identical optima; iteration counts may differ. For the
+    production revised simplex engine, use RevisedSimplexSolver from
+    MML-Packages. SolveLPRevised() has been removed.
+
+Version 1.2.1 - Released on 2026-03-28
 ================================================================================
 
 Comprehensive correctness, quality, and architecture release following deep
 static analysis by GPT-5.3, GPT-5.4, Claude Sonnet 4.6, and Claude Opus 4.6.
 168 commits since 1.2 (2026-03-10 to 2026-03-21). All fixes verified by the
 full Catch2 test suite.
+
+ARCHITECTURE / ORGANIZATION
+--------------------------------------------------------------------------------
+
+  - Move core Fourier headers into mml/algorithms/Fourier/ and update includes,
+    documentation references, and single-header generation.
+  - Move optimization headers into mml/algorithms/Optimization/, add compact
+    core simulated annealing, and migrate dense continuous linear programming
+    simplex helpers from the optimization package.
 
 CORRECTNESS FIXES (46 bugs)
 --------------------------------------------------------------------------------
@@ -116,7 +565,7 @@ ARCHITECTURE & REORGANIZATION
 --------------------------------------------------------------------------------
 
   Module moves (into core mml/algorithms/):
-  - Move DFT/FFT/DCT into algorithms/Fourier.h
+  - Move DFT/FFT/DCT into algorithms/Fourier/Fourier.h
   - Move OptimizationMultidim.h into core algorithms
   - Move CoreDistributions + Distributions into algorithms/Distributions.h
   - Move statistics files into algorithms/Statistics/ subfolder

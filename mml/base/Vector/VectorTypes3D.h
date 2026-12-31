@@ -208,7 +208,7 @@ namespace MML
 		{
 			if (!std::isfinite(absEps) || absEps < 0)
 				return false;
-			return (std::abs(X() - b.X()) < absEps) && (std::abs(Y() - b.Y()) < absEps) && (std::abs(Z() - b.Z()) < absEps);
+			return (std::abs(X() - b.X()) <= absEps) && (std::abs(Y() - b.Y()) <= absEps) && (std::abs(Z() - b.Z()) <= absEps);
 		}
 
 		/// @brief Point + vector operation.
@@ -423,8 +423,8 @@ namespace MML
 				return false;
 			// R and theta are straightforward comparisons
 			// Phi needs angle-aware comparison for wrap-around at ±π
-			return (std::abs(R() - b.R()) < absEps) && 
-			       (std::abs(Theta() - b.Theta()) < absEps) && 
+			return (std::abs(R() - b.R()) <= absEps) && 
+			       (std::abs(Theta() - b.Theta()) <= absEps) && 
 			       AnglesAreEqual(Phi(), b.Phi(), absEps);
 		}
 		
@@ -526,6 +526,7 @@ namespace MML
 		/// @param precision Decimal precision
 		std::ostream& PrintDeg(std::ostream& stream, int width, int precision) const
 		{
+			const PrintFormatting::StreamState state(stream);
 			stream << "[ ";
 			stream << std::fixed << std::setw(width) << std::setprecision(precision);
 			stream << R();

@@ -25,6 +25,7 @@
 #include <mml/base/Function.h>
 
 #include <mml/core/Derivation.h>
+#include <mml/core/Derivation/DerivativeProviders.h>
 #include <mml/MMLSingularityHandling.h>
 
 namespace MML
@@ -152,7 +153,7 @@ namespace MML
 			for (int i = 0; i < ToDim; ++i)
 				for (int j = 0; j < FromDim; ++j)
 				{
-					jac(i, j) = Derivation::NDer4Partial(this->coordTransfFunc(i), j, pos);
+					jac(i, j) = Differential::ScalarPartial<FromDim>(this->coordTransfFunc(i), j, pos);
 				}
 
 			Singularity::RequireFiniteMatrix(jac, "Coordinate Jacobian");
@@ -218,7 +219,7 @@ namespace MML
 
 			for (int i = 0; i < FromDim; ++i)
 				for (int j = 0; j < ToDim; ++j)
-					jac(i, j) = Derivation::NDer4Partial(this->inverseCoordTransfFunc(i), j, pos);
+					jac(i, j) = Differential::ScalarPartial<ToDim>(this->inverseCoordTransfFunc(i), j, pos);
 
 			Singularity::RequireFiniteMatrix(jac, "Inverse Jacobian");
 			if constexpr (FromDim == ToDim)

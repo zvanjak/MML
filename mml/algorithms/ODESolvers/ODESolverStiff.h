@@ -75,7 +75,7 @@ namespace MML {
 		/// Maximum Newton iterations per step (default: 10)
 		int max_newton_iter = 10;
 
-		/// Newton convergence tolerance (default: type-adaptive)
+		/// Newton convergence tolerance, relative to the terms of the implicit equation (default: type-adaptive)
 		Real newton_tol = Precision::NewtonTolerance;
 
 		/// Error tolerance for adaptive methods (default: type-adaptive)
@@ -206,7 +206,11 @@ namespace MML {
 						retry = false;
 						break;
 					}
-					if (norm < config.newton_tol) {
+					// newton_tol is relative to the terms of the equation. An absolute one would accept the
+					// predictor for small states, and could not be reached for large ones.
+					const Real tolerance = std::max(config.newton_tol, Precision::FewRoundingErrors) *
+						std::max({trial.NormL2(), history.NormL2(), std::abs(coefficient) * f.NormL2()});
+					if (norm <= tolerance) {
 						converged = true;
 						break;
 					}
@@ -215,7 +219,7 @@ namespace MML {
 					++result.newton_iterations;
 					Vector<Real> delta;
 					try {
-						if (iterationMatrix.NeedsRefresh(norm, config.newton_tol,
+						if (iterationMatrix.NeedsRefresh(norm, tolerance,
 							config.max_newton_iter - iteration - 1, config.reuse_jacobian)) {
 							system.jacobian(nextTime, trial, J);
 							++result.jacobian_evaluations;
@@ -469,7 +473,7 @@ namespace MML {
 
 			// Safety factors for step size control
 			const Real safety = MML::Real(0.9);
-			const Real h_min = Precision::StiffMinStepSize;		   // Minimum step size
+			const Real h_min = Precision::StiffMinStepSize * std::min(Real(1), std::abs(t_end - t0));		   // Minimum step size
 			const Real h_max = h_init * MML::Real(100.0); // Maximum step size
 			const Real fac_max = 5.0;		   // Maximum step increase factor
 			const Real fac_min = MML::Real(0.2);		   // Minimum step decrease factor
@@ -504,6 +508,18 @@ namespace MML {
 				}
 
 				// Compute error norm (mixed absolute/relative)
+				bool finite = true;
+				for (int i = 0; i < dim; ++i)
+					finite = finite && std::isfinite(y_new[i]) && std::isfinite(y_err[i]);
+				if (!finite) {
+					// Overflow in the trial step: a comparison with NaN would accept it
+					h = h_actual * MML::Real(0.2);
+					if (std::abs(h) < h_min)
+						throw ODESolverError("Rosenbrock: non-finite state or right-hand side");
+					sol.incrementRejectedSteps();
+					continue;
+				}
+
 				Real err_norm = 0.0;
 				for (int i = 0; i < dim; ++i) {
 					Real scale = _abs_tol + _rel_tol * std::max(std::abs(y[i]), std::abs(y_new[i]));

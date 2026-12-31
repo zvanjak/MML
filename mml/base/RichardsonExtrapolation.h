@@ -87,7 +87,7 @@ namespace MML
 					Real w = c[i + 1] - d[i];
 					Real den = ho - hp;
 
-					if (std::abs(den) < Precision::DivisionSafetyThreshold)
+					if (den == 0)
 						return RichardsonResult(result, std::abs(error), m, false);
 
 					den = w / den;

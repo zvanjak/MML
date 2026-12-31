@@ -88,6 +88,9 @@ namespace MML {
 			MML::Real(0.02293532201052922496373200805896959L)	 // w7
 		};
 
+		static constexpr Real GK21OutermostNode = MML::Real(0.995657163025808080735527280689003L);
+		static constexpr Real GK31OutermostNode = MML::Real(0.998002298693397060285172840152271L);
+
 		/// @brief 7-point Gauss weights (for odd-indexed Kronrod nodes only)
 		/// @details Gauss nodes are xGK15[1,3,5,7] (every other Kronrod node starting from x1)
 		static constexpr int G7_N = 4; // Half of 7 (symmetric) + different handling
@@ -118,19 +121,46 @@ namespace MML {
 			auto sample = [&](Real x) { return IntegrationDetail::Sample(counted, evaluations, checkFinite, x); };
 			auto weighted = [&](Real weight, Real value) { return IntegrationDetail::Product({half_length, weight, value}); };
 
-			// Function value at center (used by both Gauss and Kronrod)
-			Real f_center = sample(center);
+			// plus[0] is the center; plus[i] and minus[i] are the symmetric pairs
+			std::array<Real, GK15_N> plus, minus;
+			plus[0] = minus[0] = sample(center);
+			for (int i = 1; i < GK15_N; i++) {
+				const Real x_scaled = half_length * xGK15[i];
+				plus[i] = sample(center + x_scaled);
+				minus[i] = sample(center - x_scaled);
+			}
 
-			// Compute sums
+			// Usual case, as in QUADPACK: sum on the reference interval and scale once.
+			{
+				Real kronrod = wGK15[0] * plus[0], gauss = wG7[0] * plus[0];
+				Real magnitude = std::abs(kronrod);
+				for (int i = 1; i < GK15_N; i++) {
+					kronrod += wGK15[i] * (plus[i] + minus[i]);
+					magnitude += wGK15[i] * (std::abs(plus[i]) + std::abs(minus[i]));
+				}
+				for (int i = 1; i < G7_N; i++)
+					gauss += wG7[i] * (plus[2 * i] + minus[2 * i]);
+
+				const Real scaled = magnitude * std::abs(half_length);
+				constexpr Real underflow = std::numeric_limits<Real>::min() / std::numeric_limits<Real>::epsilon();
+				if ((magnitude == 0 || (magnitude >= underflow && scaled >= underflow)) &&
+					scaled <= std::numeric_limits<Real>::max()) {
+					auto result = GKResult::Fixed(kronrod * half_length, std::abs((kronrod - gauss) * half_length), evaluations);
+					result.roundoff_floor = Precision::IntegrationRoundoffFloorScale * scaled;
+					return result;
+				}
+			}
+
+			// Sums that would overflow or lose digits to underflow: scale every term separately.
+			const Real f_center = plus[0];
 			Real result_gauss = weighted(wG7[0], f_center);
 			Real result_kronrod = weighted(wGK15[0], f_center);
 			Real roundoffFloor = Precision::IntegrationRoundoffFloorScale * std::abs(result_kronrod);
 
 			// Symmetric pairs
 			for (int i = 1; i < GK15_N; i++) {
-				Real x_scaled = half_length * xGK15[i];
-				Real f_plus = sample(center + x_scaled);
-				Real f_minus = sample(center - x_scaled);
+				const Real f_plus = plus[i];
+				const Real f_minus = minus[i];
 
 				// All points contribute to Kronrod
 				result_kronrod += weighted(wGK15[i], f_plus) + weighted(wGK15[i], f_minus);
@@ -179,7 +209,7 @@ namespace MML {
 			// xgk[1], xgk[3], ... are the 10-point Gauss abscissae
 			// xgk[0], xgk[2], ... are added by Kronrod extension
 			static constexpr Real xgk[11] = {
-				MML::Real(0.995657163025808080735527280689003L), // 0 - Kronrod only
+				GK21OutermostNode, // 0 - Kronrod only
 				MML::Real(0.973906528517171720077964012084452L), // 1 - Gauss
 				MML::Real(0.930157491355708226001207180059508L), // 2 - Kronrod only
 				MML::Real(0.865063366688984510732096688423493L), // 3 - Gauss
@@ -291,7 +321,7 @@ namespace MML {
 			// xgk[1], xgk[3], ... are the 15-point Gauss abscissae
 			// xgk[0], xgk[2], ... are added by Kronrod extension
 			static constexpr Real xgk[16] = {
-				MML::Real(0.998002298693397060285172840152271L), // 0 - Kronrod only
+				GK31OutermostNode, // 0 - Kronrod only
 				MML::Real(0.987992518020485428489565718586613L), // 1 - Gauss
 				MML::Real(0.967739075679139134257347978784337L), // 2 - Kronrod only
 				MML::Real(0.937273392400705904307758947710209L), // 3 - Gauss
@@ -420,41 +450,169 @@ namespace MML {
 				auto sample = [&](Real x) {
 					return IntegrationDetail::Sample(function, result.function_evaluations, checkFinite, x);
 				};
-				auto evaluate = [&](const Interval& interval) -> IntegrationResult {
+				auto evaluate = [&](const Interval& interval) {
 					GKResult local;
 					switch (rule) {
 					case GKRule::GK15: local = IntegrateGK15Impl(sample, interval[0], interval[1], nullptr, false); break;
 					case GKRule::GK21: local = IntegrateGK21Impl(sample, interval[0], interval[1], nullptr, false); break;
 					case GKRule::GK31: local = IntegrateGK31Impl(sample, interval[0], interval[1], nullptr, false); break;
 					}
-					local.error_estimate = std::max(local.error_estimate, local.roundoff_floor);
-					return local;
+					return IntegrationDetail::CellEstimate<Real>(local.value,
+						std::max(local.error_estimate, local.roundoff_floor), local.roundoff_floor);
 				};
-				auto split = [](const Interval& interval) {
+				const Real outermostNode = rule == GKRule::GK15 ? xGK15[GK15_N - 1]
+					: rule == GKRule::GK21 ? GK21OutermostNode : GK31OutermostNode;
+				auto split = [outermostNode](const Interval& interval, const auto&) {
+					if (!IntegrationDetail::CanHalve(interval[0], interval[1], outermostNode)) return std::vector<Interval>{};
 					const Real midpoint = std::midpoint(interval[0], interval[1]);
-					if (midpoint == interval[0] || midpoint == interval[1]) return std::vector<Interval>{};
 					return std::vector<Interval>{{interval[0], midpoint}, {midpoint, interval[1]}};
 				};
 				const int cost = rule == GKRule::GK15 ? 15 : rule == GKRule::GK21 ? 21 : 31;
 				IntegrationDetail::RefineCells(result, std::vector<Interval>{{a, b}}, evaluate, split,
-					absolute, relative, depth, std::numeric_limits<int>::max(), cost);
+					absolute, relative, depth, Precision::IntegrationMaxEvaluations, cost);
 			}
 		}
 
+		namespace Detail {
+			template<size_t Dimension>
+			using Box = std::array<std::array<Real, 2>, Dimension>;
+
+			/// Estimate for a box, with the part of the error that comes from each axis.
+			template<size_t Dimension>
+			struct BoxEstimate : public IntegrationDetail::CellEstimate<Real> {
+				std::array<Real, Dimension> axis_errors{};
+				using IntegrationDetail::CellEstimate<Real>::CellEstimate;
+			};
+
+			/// The same integral with different rules on the axes.
+			template<size_t Dimension>
+			struct TensorSums {
+				Real kronrod = 0;		///< K15 on all axes
+				Real gauss = 0;			///< G7 on all axes
+				Real magnitude = 0;		///< K15 of |f|
+				std::array<Real, Dimension> gauss_along{};	///< G7 on one axis, K15 on the others
+			};
+
+			/// Tensor product of G7K15 over the axes from Axis on; the coordinates of the others are fixed in x.
+			template<size_t Axis, size_t Dimension, class Function>
+			TensorSums<Dimension> SumTensorGK15(Function& f, const Box<Dimension>& box, std::array<Real, Dimension>& x) {
+				TensorSums<Dimension> sums;
+				if constexpr (Axis == Dimension) {
+					sums.kronrod = sums.gauss = std::apply(f, x);
+					sums.magnitude = std::abs(sums.kronrod);
+					sums.gauss_along.fill(sums.kronrod);
+				} else {
+					const Real center = std::midpoint(box[Axis][0], box[Axis][1]);
+					const Real half = IntegrationDetail::HalfWidth(box[Axis][0], box[Axis][1]);
+					for (int node = 0; node < GK15_N; ++node) {
+						const Real kronrodWeight = wGK15[node];
+						const Real gaussWeight = node % 2 == 0 ? wG7[node / 2] : Real(0);
+						for (int side = 0; side < (node == 0 ? 1 : 2); ++side) {
+							x[Axis] = side == 0 ? center + half * xGK15[node] : center - half * xGK15[node];
+							const auto inner = SumTensorGK15<Axis + 1>(f, box, x);
+							sums.kronrod += kronrodWeight * inner.kronrod;
+							sums.gauss += gaussWeight * inner.gauss;
+							sums.magnitude += kronrodWeight * inner.magnitude;
+							for (size_t i = 0; i < Dimension; ++i)
+								sums.gauss_along[i] += i == Axis ? gaussWeight * inner.kronrod : kronrodWeight * inner.gauss_along[i];
+						}
+					}
+				}
+				return sums;
+			}
+
+			/// Integrates f over a box with 15^Dimension evaluations. The error of one axis is the change when
+			/// only that axis uses the embedded Gauss rule. This is an estimate, not a rigorous bound.
+			template<size_t Dimension, class Function>
+			BoxEstimate<Dimension> IntegrateBoxGK15(Function& f, const Box<Dimension>& box) {
+				std::array<Real, Dimension> x;
+				const auto sums = SumTensorGK15<0>(f, box, x);
+				auto scaled = [&](Real value) {
+					// Interleaves large and small factors, so that a representable product does not overflow
+					if constexpr (Dimension == 2)
+						return IntegrationDetail::Product({IntegrationDetail::HalfWidth(box[0][0], box[0][1]),
+							IntegrationDetail::HalfWidth(box[1][0], box[1][1]), value});
+					else
+						return IntegrationDetail::Product({IntegrationDetail::HalfWidth(box[0][0], box[0][1]),
+							IntegrationDetail::HalfWidth(box[1][0], box[1][1]), IntegrationDetail::HalfWidth(box[2][0], box[2][1]), value});
+				};
+				std::array<Real, Dimension> axisErrors;
+				Real sumOfErrors = 0;
+				for (size_t i = 0; i < Dimension; ++i) {
+					axisErrors[i] = scaled(std::abs(sums.kronrod - sums.gauss_along[i]));
+					sumOfErrors += axisErrors[i];
+				}
+				const Real floor = Precision::IntegrationRoundoffFloorScale * scaled(sums.magnitude);
+				const Real error = std::max(sumOfErrors, scaled(std::abs(sums.kronrod - sums.gauss)));
+				BoxEstimate<Dimension> estimate(scaled(sums.kronrod), error, floor);
+				estimate.axis_errors = axisErrors;
+				return estimate;
+			}
+
+			/// Halves a box along the axes that cause its error, into 2 to 2^Dimension parts.
+			template<size_t Dimension>
+			std::vector<Box<Dimension>> SplitBox(const Box<Dimension>& box, const BoxEstimate<Dimension>& estimate) {
+				const Real largest = *std::max_element(estimate.axis_errors.begin(), estimate.axis_errors.end());
+				std::vector<Box<Dimension>> parts{box};
+				for (size_t axis = 0; axis < Dimension; ++axis) {
+					if (estimate.axis_errors[axis] < Precision::IntegrationAxisErrorFraction * largest ||
+						!IntegrationDetail::CanHalve(box[axis][0], box[axis][1], xGK15[GK15_N - 1])) continue;
+					const Real midpoint = std::midpoint(box[axis][0], box[axis][1]);
+					const size_t count = parts.size();
+					for (size_t i = 0; i < count; ++i) {
+						auto upper = parts[i];
+						upper[axis][0] = midpoint;
+						parts[i][axis][1] = midpoint;
+						parts.push_back(upper);
+					}
+				}
+				if (parts.size() == 1) return {};
+				return parts;
+			}
+
+			/// Adaptive integration over a box. Reversed bounds change the sign, as in one dimension.
+			template<size_t Dimension, class Function, class Result>
+			void IntegrateBoxAdaptive(Function& f, Box<Dimension> box, Real absolute, Real relative, int depth, int budget,
+				Result& result) {
+				bool negative = false, empty = false;
+				for (auto& side : box) {
+					IntegrationDetail::HalfWidth(side[0], side[1]); // validates the bounds
+					empty = empty || side[0] == side[1];
+					if (side[1] < side[0]) {
+						std::swap(side[0], side[1]);
+						negative = !negative;
+					}
+				}
+				IntegrationDetail::ValidateAdaptive(absolute, relative, depth, budget);
+				if (empty) {
+					result = Result(0, 0, 0, 0, 0, true);
+					return;
+				}
+				int cost = 1;
+				for (size_t i = 0; i < Dimension; ++i) cost *= 2 * GK15_N - 1;
+				IntegrationDetail::RefineCells(result, std::vector<Box<Dimension>>{box},
+					[&](const Box<Dimension>& part) { return IntegrateBoxGK15<Dimension>(f, part); },
+					SplitBox<Dimension>, absolute, relative, depth, budget, cost);
+				if (negative) result.value = -result.value;
+			}
+		} // namespace Detail
+
 		/// @brief Adaptive Gauss-Kronrod integration with automatic subdivision.
-		/// @details Bisects the largest refinable error and checks the aggregate frontier.
-		///          Includes parent work, arithmetic floors and stagnation diagnostics.
+		/// @details Bisects the interval with the largest error until the total error meets the tolerance.
+		///          Intervals whose error is at roundoff level, or whose nodes can no longer be told apart,
+		///          are kept as they are; ToleranceUnachievable means that these alone exceed the tolerance.
+		///          Stops with ResourceLimitExceeded after Precision::IntegrationMaxEvaluations calls.
 		/// @tparam Func Callable with signature Real(Real)
 		/// @param f Function to integrate
 		/// @param a Lower limit
 		/// @param b Upper limit
 		/// @param tol_abs Absolute error tolerance (default 1e-10)
 		/// @param tol_rel Relative error tolerance (default 1e-10)
-		/// @param max_depth Maximum recursion depth (default 50)
+		/// @param max_depth Maximum recursion depth (default Precision::IntegrationMaxDepth = 100)
 		/// @param rule Which Gauss-Kronrod rule to use (default GK15)
 		/// @return GKResult with integral and accumulated error estimate
 		template<typename Func>
-		static GKResult IntegrateGKAdaptiveCore(Func f, Real a, Real b, Real tol_abs = PrecisionValues<Real>::IntegrationTolerance, Real tol_rel = PrecisionValues<Real>::IntegrationTolerance, int max_depth = 50,
+		static GKResult IntegrateGKAdaptiveCore(Func f, Real a, Real b, Real tol_abs = PrecisionValues<Real>::IntegrationTolerance, Real tol_rel = PrecisionValues<Real>::IntegrationTolerance, int max_depth = Precision::IntegrationMaxDepth,
 																				GKRule rule = GKRule::GK15) {
 			GKResult result;
 			GKDetail::Adaptive(f, a, b, tol_abs, tol_rel, max_depth, rule, result);
@@ -463,7 +621,7 @@ namespace MML {
 
 		/// Result-returning variant with the plain argument list (RESULT_POLICY §4).
 		template<typename Func>
-		static auto IntegrateGKAdaptiveDetailed(Func f, Real a, Real b, Real tol_abs, Real tol_rel = PrecisionValues<Real>::IntegrationTolerance, int max_depth = 50, GKRule rule = GKRule::GK15)
+		static auto IntegrateGKAdaptiveDetailed(Func f, Real a, Real b, Real tol_abs, Real tol_rel = PrecisionValues<Real>::IntegrationTolerance, int max_depth = Precision::IntegrationMaxDepth, GKRule rule = GKRule::GK15)
 		{
 			auto r = IntegrateGKAdaptiveCore(f, a, b, tol_abs, tol_rel, max_depth, rule);
 			r.algorithm_name = "IntegrateGKAdaptive";
@@ -471,7 +629,7 @@ namespace MML {
 		}
 
 		template<typename Func>
-		static Real IntegrateGKAdaptive(Func f, Real a, Real b, Real tol_abs = PrecisionValues<Real>::IntegrationTolerance, Real tol_rel = PrecisionValues<Real>::IntegrationTolerance, int max_depth = 50,
+		static Real IntegrateGKAdaptive(Func f, Real a, Real b, Real tol_abs = PrecisionValues<Real>::IntegrationTolerance, Real tol_rel = PrecisionValues<Real>::IntegrationTolerance, int max_depth = Precision::IntegrationMaxDepth,
 																				GKRule rule = GKRule::GK15)
 		{
 			return IntegrateGKAdaptiveCore(f, a, b, tol_abs, tol_rel, max_depth, rule).ValueOrThrow("IntegrateGKAdaptive");
@@ -511,7 +669,7 @@ namespace MML {
 		/// @return Integral value
 		template<typename Func>
 		static Real IntegrateGaussKronrod(Func f, Real a, Real b, Real tol = Precision::IntegrationTolerance) {
-			return IntegrateGKAdaptiveCore(f, a, b, tol, tol, 50, GKRule::GK15).ValueOrThrow("IntegrateGaussKronrod");
+			return IntegrateGKAdaptiveCore(f, a, b, tol, tol, Precision::IntegrationMaxDepth, GKRule::GK15).ValueOrThrow("IntegrateGaussKronrod");
 		}
 
 		/// @brief Adaptive Gauss-Kronrod with error estimate.
@@ -523,7 +681,7 @@ namespace MML {
 		/// @return Integral value
 		template<typename Func>
 		static Real IntegrateGaussKronrod(Func f, Real a, Real b, Real* error, Real tol = Precision::IntegrationTolerance) {
-			auto result = IntegrateGKAdaptiveCore(f, a, b, tol, tol, 50, GKRule::GK15);
+			auto result = IntegrateGKAdaptiveCore(f, a, b, tol, tol, Precision::IntegrationMaxDepth, GKRule::GK15);
 			if (error)
 				*error = result.error_estimate;
 			return result.ValueOrThrow("IntegrateGaussKronrod");
@@ -590,7 +748,7 @@ namespace MML {
 			Func f, Real a, Real b,
 			const IntegrationConfig& config = {},
 			Real tol_abs = PrecisionValues<Real>::IntegrationTolerance, Real tol_rel = PrecisionValues<Real>::IntegrationTolerance,
-			int max_depth = 50, GKRule rule = GKRule::GK15)
+			int max_depth = Precision::IntegrationMaxDepth, GKRule rule = GKRule::GK15)
 		{
 			return IntegrationDetail::ExecuteIntegrationDetailed<IntegrationDetailedResult>(
 				"IntegrateGKAdaptive", config,

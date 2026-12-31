@@ -111,9 +111,10 @@ std::vector<Real> GetRoots(Real x1, Real x2, Real eps = 1e-6);
 
 **Algorithm**:
 1. Sample 1000 subintervals, including both endpoints
-2. Record samples whose absolute function value is below `eps`
-3. Detect finite, nonzero opposite-sign neighbors without multiplying their values
-4. Refine sign-change brackets with bisection to tolerance `eps`
+2. Detect finite, nonzero opposite-sign neighbors without multiplying their values
+3. Refine sign-change brackets with bisection to tolerance `eps`
+4. In every run of samples below `eps` without a sign change, report the sample with the
+   smallest absolute value, so a flat root is reported once
 
 This is a sampling search, not an all-roots guarantee: tangent roots and multiple roots
 inside one grid cell can be missed. The tolerance is used both for sampled residuals and
@@ -623,12 +624,15 @@ public:
 };
 ```
 
+Sums and averages use the `numPoints` left ends of equal intervals. Maxima also include the
+end point `b`, and a NaN difference makes the result NaN. `numPoints` must be positive.
+
 ### Absolute Difference Metrics
 
 ```cpp
-Real getAbsDiffSum(Real a, Real b, int numPoints);
-Real getAbsDiffAvg(Real a, Real b, int numPoints);
-Real getAbsDiffMax(Real a, Real b, int numPoints);
+Real getAbsDiffSum(Real a, Real b, int numPoints) const;
+Real getAbsDiffAvg(Real a, Real b, int numPoints) const;
+Real getAbsDiffMax(Real a, Real b, int numPoints) const;
 ```
 
 **Formula**: |f₁(x) - f₂(x)|
@@ -659,9 +663,9 @@ std::cout << "Average absolute difference: " << avgDiff << std::endl;
 ### Relative Difference Metrics
 
 ```cpp
-Real getRelDiffSum(Real a, Real b, int numPoints);
-Real getRelDiffAvg(Real a, Real b, int numPoints);
-Real getRelDiffMax(Real a, Real b, int numPoints);
+Real getRelDiffSum(Real a, Real b, int numPoints) const;
+Real getRelDiffAvg(Real a, Real b, int numPoints) const;
+Real getRelDiffMax(Real a, Real b, int numPoints) const;
 ```
 
 **Formula**: |f₁(x) - f₂(x)| / |f₁(x)|

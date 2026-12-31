@@ -56,7 +56,7 @@ public:
 			// calculate force on body i
 			for (int j = 0; j < _config.NumBodies(); j++) {
 				if (i != j)
-					force[i] = force[i] + Fields::InverseRadialPotentialForceFieldCart(10000 * _config.Mass(j), _config.Position(i) - _config.Position(j));
+					force[i] = force[i] + Fields::InverseRadialPotentialForceFieldCart(-10000 * _config.Mass(j), _config.Position(i) - _config.Position(j));
 			}
 		}
 		// after we calculated forces on all bodies, we can update velocities and positions

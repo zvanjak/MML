@@ -506,11 +506,12 @@ namespace MML {
 
 		/// @brief In-place scalar multiplication (A *= b).
 		MatrixNM& operator*=(const Type& b) {
+			const Type factor = b; // may refer to an element of this object
 			int i, j;
 
 			for (i = 0; i < rows(); i++)
 				for (j = 0; j < cols(); j++)
-					_vals[i][j] *= b;
+					_vals[i][j] *= factor;
 
 			return *this;
 		}

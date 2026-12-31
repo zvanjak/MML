@@ -30,6 +30,13 @@ namespace MML
 	private:
 		Point2Cartesian _pnt1, _pnt2, _pnt3;
 
+		/// Largest coordinate difference between two vertices
+		Real Size() const {
+			const auto [minX, maxX] = std::minmax({_pnt1.X(), _pnt2.X(), _pnt3.X()});
+			const auto [minY, maxY] = std::minmax({_pnt1.Y(), _pnt2.Y(), _pnt3.Y()});
+			return std::max(maxX - minX, maxY - minY);
+		}
+
 	public:
 		/// @brief Constructs a triangle from three vertices
 		/// @param pnt1 First vertex
@@ -88,25 +95,18 @@ namespace MML
 		/// @throws GeometryError if triangle is degenerate
 		Point2Cartesian Circumcenter() const
 		{
-			Real D = MML::Real(2.0) * (_pnt1.X() * (_pnt2.Y() - _pnt3.Y()) +
-			               _pnt2.X() * (_pnt3.Y() - _pnt1.Y()) +
-			               _pnt3.X() * (_pnt1.Y() - _pnt2.Y()));
-			
-			if (std::abs(D) < Precision::GeometryEpsilon)
+			// Relative to the first vertex, so that the distance to the origin does not cost accuracy
+			const Real bx = _pnt2.X() - _pnt1.X(), by = _pnt2.Y() - _pnt1.Y();
+			const Real cx = _pnt3.X() - _pnt1.X(), cy = _pnt3.Y() - _pnt1.Y();
+			const Real size = Size();
+			const Real D = size > 0 ? 2 * ((bx / size) * (cy / size) - (by / size) * (cx / size)) : Real(0);
+			if (!(std::abs(D) > Precision::RoundoffZeroThreshold))
 				throw GeometryError("Triangle2D::Circumcenter - degenerate triangle");
-			
-			Real p1Sq = _pnt1.X() * _pnt1.X() + _pnt1.Y() * _pnt1.Y();
-			Real p2Sq = _pnt2.X() * _pnt2.X() + _pnt2.Y() * _pnt2.Y();
-			Real p3Sq = _pnt3.X() * _pnt3.X() + _pnt3.Y() * _pnt3.Y();
-			
-			Real ux = (p1Sq * (_pnt2.Y() - _pnt3.Y()) +
-			          p2Sq * (_pnt3.Y() - _pnt1.Y()) +
-			          p3Sq * (_pnt1.Y() - _pnt2.Y())) / D;
-			
-			Real uy = (p1Sq * (_pnt3.X() - _pnt2.X()) +
-			          p2Sq * (_pnt1.X() - _pnt3.X()) +
-			          p3Sq * (_pnt2.X() - _pnt1.X())) / D;
-			
+
+			const Real b = (bx / size) * bx + (by / size) * by;
+			const Real c = (cx / size) * cx + (cy / size) * cy;
+			const Real ux = _pnt1.X() + (b * (cy / size) - c * (by / size)) / D;
+			const Real uy = _pnt1.Y() + (c * (bx / size) - b * (cx / size)) / D;
 			return Point2Cartesian(ux, uy);
 		}
 
@@ -115,12 +115,14 @@ namespace MML
 		Real CircumRadius() const
 		{
 			Real a = A(), b = B(), c = C();
-			Real area = Area();
-			
-			if (area < Precision::GeometryEpsilon)
+			const Real area = Area();
+			// Rounding errors of the two products in the area
+			const Real rounding = Constants::Eps * (std::abs((_pnt2.X() - _pnt1.X()) * (_pnt3.Y() - _pnt1.Y())) +
+				std::abs((_pnt3.X() - _pnt1.X()) * (_pnt2.Y() - _pnt1.Y())));
+			if (!(area > rounding))
 				throw GeometryError("Triangle2D::CircumRadius - degenerate triangle");
 			
-			return (a * b * c) / (MML::Real(4.0) * area);
+			return a * b / area * c / 4;
 		}
 
 		/// @brief Calculates the incenter (center of inscribed circle)
@@ -130,7 +132,7 @@ namespace MML
 			Real a = A(), b = B(), c = C();
 			Real perimeter = a + b + c;
 			
-			if (perimeter < Precision::GeometryEpsilon)
+			if (!(perimeter > 0))
 				throw GeometryError("Triangle2D::Incenter - degenerate triangle");
 			
 			Real x = (a * _pnt3.X() + b * _pnt1.X() + c * _pnt2.X()) / perimeter;
@@ -146,7 +148,7 @@ namespace MML
 			Real area = Area();
 			Real s = Perimeter() / MML::Real(2.0);
 			
-			if (s < Precision::GeometryEpsilon)
+			if (!(s > 0))
 				throw GeometryError("Triangle2D::InRadius - degenerate triangle");
 			
 			return area / s;
@@ -156,25 +158,21 @@ namespace MML
 		Real AngleA() const
 		{
 			Real a = A(), b = B(), c = C();
-			// Law of cosines: a² = b² + c² - 2bc·cos(A)
-			Real cosA = (b * b + c * c - a * a) / (MML::Real(2.0) * b * c);
-			return std::acos(std::clamp(cosA, static_cast<MML::Real>(-1.0), static_cast<MML::Real>(1.0)));
+			return detail::GeometryTriangleAngle(b, c, a);
 		}
 
 		/// @brief Calculates angle B at vertex 1 (opposite to side b) in radians
 		Real AngleB() const
 		{
 			Real a = A(), b = B(), c = C();
-			Real cosB = (a * a + c * c - b * b) / (MML::Real(2.0) * a * c);
-			return std::acos(std::clamp(cosB, static_cast<MML::Real>(-1.0), static_cast<MML::Real>(1.0)));
+			return detail::GeometryTriangleAngle(a, c, b);
 		}
 
 		/// @brief Calculates angle C at vertex 2 (opposite to side c) in radians
 		Real AngleC() const
 		{
 			Real a = A(), b = B(), c = C();
-			Real cosC = (a * a + b * b - c * c) / (MML::Real(2.0) * a * b);
-			return std::acos(std::clamp(cosC, static_cast<MML::Real>(-1.0), static_cast<MML::Real>(1.0)));
+			return detail::GeometryTriangleAngle(a, b, c);
 		}
 
 		/// @brief Tests if a point is inside the triangle using barycentric coordinates
@@ -187,7 +185,8 @@ namespace MML
 			Real denom = (_pnt2.Y() - _pnt3.Y()) * (_pnt1.X() - _pnt3.X()) +
 			            (_pnt3.X() - _pnt2.X()) * (_pnt1.Y() - _pnt3.Y());
 			
-			if (std::abs(denom) < epsilon)
+			const Real size = Size();
+			if (!(std::abs(denom) > Precision::RoundoffZeroThreshold * size * size))
 				return false; // Degenerate triangle
 			
 			Real a = ((_pnt2.Y() - _pnt3.Y()) * (p.X() - _pnt3.X()) +
@@ -207,11 +206,7 @@ namespace MML
 		bool IsRight(Real epsilon = Precision::GeometryEpsilon) const
 		{
 			Real a = A(), b = B(), c = C();
-			Real aSq = a * a, bSq = b * b, cSq = c * c;
-			
-			return AreEqual(aSq + bSq, cSq, epsilon) ||
-			       AreEqual(aSq + cSq, bSq, epsilon) ||
-			       AreEqual(bSq + cSq, aSq, epsilon);
+			return detail::GeometryHasRightAngle(a, b, c, epsilon);
 		}
 
 		/// @brief Tests if the triangle is isosceles (at least two equal sides)
@@ -219,7 +214,7 @@ namespace MML
 		bool IsIsosceles(Real epsilon = Precision::GeometryEpsilon) const
 		{
 			Real a = A(), b = B(), c = C();
-			return AreEqual(a, b, epsilon) || AreEqual(a, c, epsilon) || AreEqual(b, c, epsilon);
+			return detail::GeometryLengthsEqual(a, b, std::max({a, b, c}), epsilon) || detail::GeometryLengthsEqual(a, c, std::max({a, b, c}), epsilon) || detail::GeometryLengthsEqual(b, c, std::max({a, b, c}), epsilon);
 		}
 
 		/// @brief Tests if the triangle is equilateral (all sides equal)
@@ -227,7 +222,7 @@ namespace MML
 		bool IsEquilateral(Real epsilon = Precision::GeometryEpsilon) const
 		{
 			Real a = A(), b = B(), c = C();
-			return AreEqual(a, b, epsilon) && AreEqual(a, c, epsilon);
+			return detail::GeometryLengthsEqual(a, b, std::max({a, b, c}), epsilon) && detail::GeometryLengthsEqual(a, c, std::max({a, b, c}), epsilon);
 		}
 
 		/// @brief Tests if vertices are ordered counter-clockwise

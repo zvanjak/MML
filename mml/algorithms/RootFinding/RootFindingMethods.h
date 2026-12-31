@@ -145,11 +145,11 @@ namespace MML {
 			/// retaining quadratic convergence near a simple root.
 			template<typename DerivativeFn>
 			RootFindingResult FindRootNewtonSafeguarded(const IRealFunction& func, DerivativeFn&& derivative,
-														Real x1, Real x2, const RootFindingConfig& config,
+														Real x1, Real x2, const RootFindingConfig& userConfig,
 														const char* algorithmName) {
 				RootFindingResult result;
 				RootFindingResultFinalizer finalizer(result, algorithmName);
-				if (!IsValidConfig(config) || !AreValidEndpoints(x1, x2)) {
+				if (!IsValidConfig(userConfig) || !AreValidEndpoints(x1, x2)) {
 					result.status = AlgorithmStatus::InvalidInput;
 					result.error_message = "Invalid configuration or endpoints in FindRootNewton";
 					return result;
@@ -162,6 +162,7 @@ namespace MML {
 					result.error_message = "Non-finite endpoint value in FindRootNewton";
 					return result;
 				}
+				const RootFindingConfig config = ScaleFunctionTolerance(userConfig, f1, f2);
 				if (AcceptEndpointRoot(result, config, x1, f1, x2, f2)) return result;
 				if (!HaveOppositeSigns(f1, f2)) {
 					result.status = AlgorithmStatus::InvalidInput;
@@ -395,10 +396,10 @@ namespace MML {
 
 		/// Find root using secant method with configurable parameters.
 		static RootFindingResult FindRootSecantDetailed(const IRealFunction& func, Real x1, Real x2,
-												const RootFindingConfig& config) {
+												const RootFindingConfig& userConfig) {
 			RootFindingResult result;
 			RootFindingResultFinalizer finalizer(result, "Secant");
-			if (!IsValidConfig(config) || !AreValidEndpoints(x1, x2)) {
+			if (!IsValidConfig(userConfig) || !AreValidEndpoints(x1, x2)) {
 				result.status = AlgorithmStatus::InvalidInput;
 				result.error_message = "Invalid configuration or endpoints in FindRootSecant";
 				return result;
@@ -411,6 +412,7 @@ namespace MML {
 				result.error_message = "Non-finite function values in FindRootSecant";
 				return result;
 			}
+			const RootFindingConfig config = ScaleFunctionTolerance(userConfig, f1, f2);
 			if (AcceptEndpointRoot(result, config, x1, f1, x2, f2)) return result;
 
 			if (!Detail::HaveOppositeSigns(f1, f2)) {
@@ -579,10 +581,10 @@ namespace MML {
 
 		/// Find root using Ridders' method with configurable parameters.
 		static RootFindingResult FindRootRiddersDetailed(const IRealFunction& func, Real x1, Real x2,
-												 const RootFindingConfig& config) {
+												 const RootFindingConfig& userConfig) {
 			RootFindingResult result;
 			RootFindingResultFinalizer finalizer(result, "Ridders");
-			if (!IsValidConfig(config) || !AreValidEndpoints(x1, x2)) {
+			if (!IsValidConfig(userConfig) || !AreValidEndpoints(x1, x2)) {
 				result.status = AlgorithmStatus::InvalidInput;
 				result.error_message = "Invalid configuration or endpoints in FindRootRidders";
 				return result;
@@ -595,6 +597,7 @@ namespace MML {
 				result.error_message = "Non-finite function values in FindRootRidders";
 				return result;
 			}
+			const RootFindingConfig config = ScaleFunctionTolerance(userConfig, f1, f2);
 			if (AcceptEndpointRoot(result, config, x1, f1, x2, f2)) return result;
 			if (!Detail::HaveOppositeSigns(f1, f2)) {
 				result.status = AlgorithmStatus::InvalidInput;
@@ -828,11 +831,11 @@ namespace MML {
 		/// @param config Configuration parameters (tolerance, max_iterations, etc.)
 		/// @return RootFindingResult with root value and convergence diagnostics
 		static RootFindingResult FindRootBrentDetailed(const IRealFunction& func, Real x1, Real x2,
-											   const RootFindingConfig& config) {
+											   const RootFindingConfig& userConfig) {
 			RootFindingResult result;
 			RootFindingResultFinalizer finalizer(result, "Brent");
-			const int maxIter = (config.max_iterations > 0) ? config.max_iterations : Defaults::BrentMaxSteps;
-			if (!IsValidConfig(config) || !AreValidEndpoints(x1, x2) || maxIter <= 0) {
+			const int maxIter = (userConfig.max_iterations > 0) ? userConfig.max_iterations : Defaults::BrentMaxSteps;
+			if (!IsValidConfig(userConfig) || !AreValidEndpoints(x1, x2) || maxIter <= 0) {
 				result.status = AlgorithmStatus::InvalidInput;
 				result.error_message = "Invalid configuration or endpoints in FindRootBrent";
 				return result;
@@ -847,6 +850,7 @@ namespace MML {
 				result.error_message = "Non-finite function values in FindRootBrent";
 				return result;
 			}
+			const RootFindingConfig config = ScaleFunctionTolerance(userConfig, fa, fb);
 			if (AcceptEndpointRoot(result, config, a, fa, b, fb)) return result;
 			if (!Detail::HaveOppositeSigns(fa, fb)) {
 				result.status = AlgorithmStatus::InvalidInput;

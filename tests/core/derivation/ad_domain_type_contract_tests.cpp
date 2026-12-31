@@ -73,8 +73,8 @@ TEST_CASE("Raw inverse trig endpoints expose signed singularities rather than fi
 			CHECK(std::signbit(a.deriv) == std::signbit(seed));
 			CHECK(std::signbit(c.deriv) != std::signbit(seed));
 		}
-		CHECK(std::isnan(asin(Dual<Real>(endpoint, 0)).deriv));
-		CHECK(std::isnan(acos(Dual<Real>(endpoint, 0)).deriv));
+		CHECK(asin(Dual<Real>(endpoint, 0)).deriv == 0);
+		CHECK(acos(Dual<Real>(endpoint, 0)).deriv == 0);
 		Tape tape;
 		ADVar x(&tape, endpoint);
 		asin(x).backward();

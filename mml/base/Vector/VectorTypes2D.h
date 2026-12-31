@@ -136,7 +136,7 @@ namespace MML
 		{
 			if (!std::isfinite(absEps) || absEps < 0)
 				return false;
-			return (std::abs(X() - b.X()) < absEps) && (std::abs(Y() - b.Y()) < absEps);
+			return (std::abs(X() - b.X()) <= absEps) && (std::abs(Y() - b.Y()) <= absEps);
 		}
 
 		/// @brief Returns normalized vector (unit length).

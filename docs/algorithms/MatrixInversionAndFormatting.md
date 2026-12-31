@@ -33,21 +33,8 @@ through floating-point LU.
 
 ### Inverse-Dependent Geometry
 
-The typed `Metric` implementation is now in
-`mml/core/DifferentialGeometry/Metric.h`, not the base value layer. Base Hodge
-templates refer to the metric type without pulling in inversion algorithms.
-Include the core metric header when constructing a metric.
-
-```cpp
-#include <mml/core/DifferentialGeometry/Metric.h>
-#include <mml/base/DifferentialGeometry/FrameTags.h>
-
-const Metric<2, Cartesian2> metric(fixed);
-```
-
-The singularity-policy inverse helper is in `mml/algorithms/MatrixSingularity.h`.
-It preserves the existing policies and catches only singular-matrix failures;
-invalid/nonfinite inputs are not silently replaced by sentinels.
+This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/GeometryMetric.md`.
+Run either package docs app with `--geometry`.
 
 ## Shared Formatting, Existing Public Print APIs
 

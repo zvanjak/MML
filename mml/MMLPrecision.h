@@ -58,10 +58,16 @@ namespace MML
 		static constexpr float StrictTolerance = 1e-6f;  // structural zero detection: pivots, determinants, eigenvalues
 		// ---- Scaled roundoff and pragmatic limits ----
 		static constexpr float RoundoffZeroThreshold = 100 * Eps;  // zero up to roundoff of O(100) flops at unit scale: norm before normalizing, integer-valuedness, trailing polynomial coefficients
+		static constexpr float FewRoundingErrors = 4 * Eps;  // relative error of a handful of operations: tightest residual, deflation or membership test that can be met
+		static constexpr float EigenvalueRoundoff = 10 * Eps;  // eigenvalue parts and off-diagonal differences below this fraction of the largest entry are rounding errors
 		static constexpr float UnboundedIntervalSamplingLimit = 1e6f;  // finite stand-in for +-infinity when sampling an unbounded interval
 		static constexpr float IntegrationRoundoffFloorScale = 50 * Eps;   // QUADPACK: convergence floor 50*eps*integral(|f|) below which a step error is roundoff
-		static constexpr int IntegrationStagnationLimit = 16;
+		static constexpr float IntegrationMinNodeDistance = 8 * Eps;   // adaptive quadrature: outermost node of a cell to the end of the cell, relative to the coordinate
+		static constexpr float IntegrationAxisErrorFraction = 0.1f;   // adaptive cubature: divide a cell along the axes with at least this part of the largest axis error
+		static constexpr int IntegrationMaxEvaluations = 10000000;   // adaptive rules without an evaluation limit of their own
+		static constexpr int IntegrationMaxDepth = 100;   // adaptive Gauss-Kronrod: enough halvings for 1/sqrt(x) at the default tolerance
 		static constexpr float SurfaceIntegrationTolerance = 1e-3f;
+		static constexpr float ParametricFluxTolerance = 1e-4f;   // flux through a parametric surface, relative to the integral of |F| |dS|
 		static constexpr int SurfaceIntegrationMaxDepth = 7;
 		static constexpr float KrylovBreakdownThreshold = 1000 * Eps;      // Arnoldi/Lanczos: h_(j+1,j) below this fraction of the start norm = (lucky) breakdown
 		static constexpr float SVDCompletionTolerancePerDimension = 32 * Eps;   // complex SVD: a column is already spanned when its residual norm <= this * dimension
@@ -76,6 +82,7 @@ namespace MML
 		static constexpr float ArmijoSufficientDecrease = 1e-4f;       // c1 of the Armijo/Wolfe sufficient-decrease condition (Nocedal-Wright 3.4)
 		static constexpr float MinimumStepRatio = 1e-6f;            // adaptive step below this fraction of the nominal step counts as collapsed
 		static constexpr float DAEMinStepSize = 1e-5f;                // DAE drivers: smallest admissible step
+		static constexpr float DAEMaxAbsorbedStepRatio = 0.1f;       // DAE drivers: largest part of a step that rounding errors of the time may add to the last step
 		static constexpr float RODASMinStepFactor = 0.2f;             // RODAS4 controller shrink bound
 		static constexpr float RODASMaxStepFactor = 6.0f;             // RODAS4 controller growth bound
 		static constexpr float RODASRejectMaxFactor = 0.5f;           // A rejected RODAS4 attempt must shrink
@@ -183,12 +190,11 @@ namespace MML
 		static constexpr float LambertWLogInitialLimit = 3.0f;
 		static constexpr int ExpIntegralEiMaxIterations = 4 * std::numeric_limits<float>::digits;
 		static constexpr float DawsonSmallLimit = 0.2f;
-		static constexpr float DawsonSamplingStep = 0.4f;
+		static constexpr float DawsonSamplingStep = 0.2f;
 		static constexpr float DawsonAsymptoticLimit = 10.0f;      // Tail converges to machine precision before least-term growth
 		static constexpr int DawsonMaxTerms = 128;
 		static constexpr int DistributionQuantileMaxIterations = 200;
 		static constexpr int DiscreteQuantileMaxIterations = std::numeric_limits<int>::digits;
-		static constexpr int DiscreteCdfMaxTerms = 100000;
 		static constexpr int PoissonSamplingMaxIterations = 100000;
 		static constexpr float PoissonSamplingSwitchRate = 30.0f;
 		static constexpr float PoissonSamplingSqueezeWidth = 0.07f;
@@ -206,7 +212,9 @@ namespace MML
 		static constexpr float LyapunovChaosThreshold = 1e-4f;       // Max Lyapunov exponent above this = chaotic
 		static constexpr float DiscreteLyapunovChaosThreshold = 0.01f;
 		static constexpr float LyapunovToleranceEpsilonFactor = 1000000.0f;
+		static constexpr float LyapunovChaosMinGrowth = 100.0f;       // Growth of a deviation in the second half of the run that counts as chaotic
 		static constexpr int LyapunovMaxQRRefinements = 32;
+		static constexpr float BifurcationRestTolerance = 1e-3f;     // Relative range of a component that counts as a state at rest
 		static constexpr float FixedPointTolerance = 1e-6f;          // Fixed-point Newton convergence
 		static constexpr int FixedPointMaxIterations = 50;
 		static constexpr int FixedPointMaxGridStarts = 100000;
@@ -226,6 +234,8 @@ namespace MML
 
 		// Complex analysis thresholds
 		static constexpr float ComplexAnalysisTolerance = 1e-4f;     // Above the 50*epsilon*2*pi unit-circle roundoff floor
+		static constexpr float ComplexAnalysisResidueTolerance = 1e-4f;   // Default tolerance of Residue
+		static constexpr float ComplexAnalysisCountTolerance = 1e-3f;     // Default tolerance of zero and pole counts, which differentiate numerically
 		static constexpr int ComplexAnalysisMaxDepth = 30;
 		static constexpr int ComplexAnalysisMaxEvaluations = 100000;
 		static constexpr int ComplexAnalysisInitialPanels = 2;
@@ -235,7 +245,7 @@ namespace MML
 
 		// Complex-step derivative step sizes
 		static constexpr float ComplexStepH = 1e-20f;               // Step for 1st-order complex-step derivative
-		static constexpr float ComplexStepH2 = 1e-10f;              // Step for 2nd-order complex-step derivative
+		static constexpr float ComplexStepH2 = 5e-2f;              // Step for 2nd-order complex-step derivative
 	};
 
 	// Specialization for double
@@ -260,10 +270,16 @@ namespace MML
 		static constexpr double StrictTolerance = 1e-15;  // structural zero detection: pivots, determinants, eigenvalues
 		// ---- Scaled roundoff and pragmatic limits ----
 		static constexpr double RoundoffZeroThreshold = 100 * Eps;  // zero up to roundoff of O(100) flops at unit scale: norm before normalizing, integer-valuedness, trailing polynomial coefficients
+		static constexpr double FewRoundingErrors = 4 * Eps;  // relative error of a handful of operations: tightest residual, deflation or membership test that can be met
+		static constexpr double EigenvalueRoundoff = 10 * Eps;  // eigenvalue parts and off-diagonal differences below this fraction of the largest entry are rounding errors
 		static constexpr double UnboundedIntervalSamplingLimit = 1e10;  // finite stand-in for +-infinity when sampling an unbounded interval
 		static constexpr double IntegrationRoundoffFloorScale = 50 * Eps;   // QUADPACK: convergence floor 50*eps*integral(|f|) below which a step error is roundoff
-		static constexpr int IntegrationStagnationLimit = 16;
+		static constexpr double IntegrationMinNodeDistance = 8 * Eps;   // adaptive quadrature: outermost node of a cell to the end of the cell, relative to the coordinate
+		static constexpr double IntegrationAxisErrorFraction = 0.1;   // adaptive cubature: divide a cell along the axes with at least this part of the largest axis error
+		static constexpr int IntegrationMaxEvaluations = 10000000;   // adaptive rules without an evaluation limit of their own
+		static constexpr int IntegrationMaxDepth = 100;   // adaptive Gauss-Kronrod: enough halvings for 1/sqrt(x) at the default tolerance
 		static constexpr double SurfaceIntegrationTolerance = 1e-3;
+		static constexpr double ParametricFluxTolerance = 1e-6;   // flux through a parametric surface, relative to the integral of |F| |dS|
 		static constexpr int SurfaceIntegrationMaxDepth = 7;
 		static constexpr double KrylovBreakdownThreshold = 1000 * Eps;      // Arnoldi/Lanczos: h_(j+1,j) below this fraction of the start norm = (lucky) breakdown
 		static constexpr double SVDCompletionTolerancePerDimension = 32 * Eps;   // complex SVD: a column is already spanned when its residual norm <= this * dimension
@@ -278,6 +294,7 @@ namespace MML
 		static constexpr double ArmijoSufficientDecrease = 1e-4;       // c1 of the Armijo/Wolfe sufficient-decrease condition (Nocedal-Wright 3.4)
 		static constexpr double MinimumStepRatio = 1e-10;            // adaptive step below this fraction of the nominal step counts as collapsed
 		static constexpr double DAEMinStepSize = 1e-8;                // DAE drivers: smallest admissible step
+		static constexpr double DAEMaxAbsorbedStepRatio = 1e-3;       // DAE drivers: largest part of a step that rounding errors of the time may add to the last step
 		static constexpr double RODASMinStepFactor = 0.2;             // RODAS4 controller shrink bound
 		static constexpr double RODASMaxStepFactor = 6.0;             // RODAS4 controller growth bound
 		static constexpr double RODASRejectMaxFactor = 0.5;           // A rejected RODAS4 attempt must shrink
@@ -385,12 +402,11 @@ namespace MML
 		static constexpr double LambertWLogInitialLimit = 3.0;
 		static constexpr int ExpIntegralEiMaxIterations = 4 * std::numeric_limits<double>::digits;
 		static constexpr double DawsonSmallLimit = 0.2;
-		static constexpr double DawsonSamplingStep = 0.4;
+		static constexpr double DawsonSamplingStep = 0.2;
 		static constexpr double DawsonAsymptoticLimit = 10.0;
 		static constexpr int DawsonMaxTerms = 128;
 		static constexpr int DistributionQuantileMaxIterations = 200;
 		static constexpr int DiscreteQuantileMaxIterations = std::numeric_limits<int>::digits;
-		static constexpr int DiscreteCdfMaxTerms = 100000;
 		static constexpr int PoissonSamplingMaxIterations = 100000;
 		static constexpr double PoissonSamplingSwitchRate = 30.0;
 		static constexpr double PoissonSamplingSqueezeWidth = 0.07;
@@ -408,7 +424,9 @@ namespace MML
 		static constexpr double LyapunovChaosThreshold = 1e-6;       // Max Lyapunov exponent above this = chaotic
 		static constexpr double DiscreteLyapunovChaosThreshold = 0.01;
 		static constexpr double LyapunovToleranceEpsilonFactor = 1000000.0;
+		static constexpr double LyapunovChaosMinGrowth = 100.0;       // Growth of a deviation in the second half of the run that counts as chaotic
 		static constexpr int LyapunovMaxQRRefinements = 32;
+		static constexpr double BifurcationRestTolerance = 1e-6;     // Relative range of a component that counts as a state at rest
 		static constexpr double FixedPointTolerance = 1e-10;         // Fixed-point Newton convergence
 		static constexpr int FixedPointMaxIterations = 50;
 		static constexpr int FixedPointMaxGridStarts = 100000;
@@ -428,6 +446,8 @@ namespace MML
 
 		// Complex analysis thresholds
 		static constexpr double ComplexAnalysisTolerance = 1e-10;    // Default tolerance for complex contour integration
+		static constexpr double ComplexAnalysisResidueTolerance = 1e-8;   // Default tolerance of Residue
+		static constexpr double ComplexAnalysisCountTolerance = 1e-8;     // Default tolerance of zero and pole counts, which differentiate numerically
 		static constexpr int ComplexAnalysisMaxDepth = 30;
 		static constexpr int ComplexAnalysisMaxEvaluations = 100000;
 		static constexpr int ComplexAnalysisInitialPanels = 2;
@@ -437,7 +457,7 @@ namespace MML
 
 		// Complex-step derivative step sizes
 		static constexpr double ComplexStepH = 1e-100;              // Step for 1st-order complex-step derivative
-		static constexpr double ComplexStepH2 = 1e-50;              // Step for 2nd-order complex-step derivative
+		static constexpr double ComplexStepH2 = 2e-3;              // Step for 2nd-order complex-step derivative
 	};
 
 	// Specialization for long double
@@ -464,10 +484,16 @@ namespace MML
 		static constexpr long double StrictTolerance = LongDoubleHasExtraPrecision ? 1e-18L : 1e-15L;  // structural zero detection: pivots, determinants, eigenvalues
 		// ---- Scaled roundoff and pragmatic limits ----
 		static constexpr long double RoundoffZeroThreshold = 100 * Eps;  // zero up to roundoff of O(100) flops at unit scale: norm before normalizing, integer-valuedness, trailing polynomial coefficients
+		static constexpr long double FewRoundingErrors = 4 * Eps;  // relative error of a handful of operations: tightest residual, deflation or membership test that can be met
+		static constexpr long double EigenvalueRoundoff = 10 * Eps;  // eigenvalue parts and off-diagonal differences below this fraction of the largest entry are rounding errors
 		static constexpr long double UnboundedIntervalSamplingLimit = 1e10L;  // finite stand-in for +-infinity when sampling an unbounded interval
 		static constexpr long double IntegrationRoundoffFloorScale = 50 * Eps;   // QUADPACK: convergence floor 50*eps*integral(|f|) below which a step error is roundoff
-		static constexpr int IntegrationStagnationLimit = 16;
+		static constexpr long double IntegrationMinNodeDistance = 8 * Eps;   // adaptive quadrature: outermost node of a cell to the end of the cell, relative to the coordinate
+		static constexpr long double IntegrationAxisErrorFraction = 0.1L;   // adaptive cubature: divide a cell along the axes with at least this part of the largest axis error
+		static constexpr int IntegrationMaxEvaluations = 10000000;   // adaptive rules without an evaluation limit of their own
+		static constexpr int IntegrationMaxDepth = 100;   // adaptive Gauss-Kronrod: enough halvings for 1/sqrt(x) at the default tolerance
 		static constexpr long double SurfaceIntegrationTolerance = 1e-3L;
+		static constexpr long double ParametricFluxTolerance = 1e-6L;   // flux through a parametric surface, relative to the integral of |F| |dS|
 		static constexpr int SurfaceIntegrationMaxDepth = 7;
 		static constexpr long double KrylovBreakdownThreshold = 1000 * Eps;      // Arnoldi/Lanczos: h_(j+1,j) below this fraction of the start norm = (lucky) breakdown
 		static constexpr long double SVDCompletionTolerancePerDimension = 32 * Eps;   // complex SVD: a column is already spanned when its residual norm <= this * dimension
@@ -482,6 +508,7 @@ namespace MML
 		static constexpr long double ArmijoSufficientDecrease = 1e-4L;       // c1 of the Armijo/Wolfe sufficient-decrease condition (Nocedal-Wright 3.4)
 		static constexpr long double MinimumStepRatio = 1e-10L;            // adaptive step below this fraction of the nominal step counts as collapsed
 		static constexpr long double DAEMinStepSize = 1e-8L;                // DAE drivers: smallest admissible step
+		static constexpr long double DAEMaxAbsorbedStepRatio = 1e-3L;       // DAE drivers: largest part of a step that rounding errors of the time may add to the last step
 		static constexpr long double RODASMinStepFactor = 0.2L;             // RODAS4 controller shrink bound
 		static constexpr long double RODASMaxStepFactor = 6.0L;             // RODAS4 controller growth bound
 		static constexpr long double RODASRejectMaxFactor = 0.5L;           // A rejected RODAS4 attempt must shrink
@@ -589,12 +616,11 @@ namespace MML
 		static constexpr long double LambertWLogInitialLimit = 3.0L;
 		static constexpr int ExpIntegralEiMaxIterations = 4 * std::numeric_limits<long double>::digits;
 		static constexpr long double DawsonSmallLimit = 0.2L;
-		static constexpr long double DawsonSamplingStep = 0.4L;
+		static constexpr long double DawsonSamplingStep = 0.2L;
 		static constexpr long double DawsonAsymptoticLimit = 10.0L;
 		static constexpr int DawsonMaxTerms = 128;
 		static constexpr int DistributionQuantileMaxIterations = 200;
 		static constexpr int DiscreteQuantileMaxIterations = std::numeric_limits<int>::digits;
-		static constexpr int DiscreteCdfMaxTerms = 100000;
 		static constexpr int PoissonSamplingMaxIterations = 100000;
 		static constexpr long double PoissonSamplingSwitchRate = 30.0L;
 		static constexpr long double PoissonSamplingSqueezeWidth = 0.07L;
@@ -612,7 +638,9 @@ namespace MML
 		static constexpr long double LyapunovChaosThreshold = 1e-6L;
 		static constexpr long double DiscreteLyapunovChaosThreshold = 0.01L;
 		static constexpr long double LyapunovToleranceEpsilonFactor = 1000000.0L;
+		static constexpr long double LyapunovChaosMinGrowth = 100.0L;       // Growth of a deviation in the second half of the run that counts as chaotic
 		static constexpr int LyapunovMaxQRRefinements = 32;
+		static constexpr long double BifurcationRestTolerance = 1e-6L;     // Relative range of a component that counts as a state at rest
 		static constexpr long double FixedPointTolerance = LongDoubleHasExtraPrecision ? 1e-12L : 1e-10L;
 		static constexpr int FixedPointMaxIterations = 50;
 		static constexpr int FixedPointMaxGridStarts = 100000;
@@ -632,6 +660,8 @@ namespace MML
 
 		// Complex analysis thresholds
 		static constexpr long double ComplexAnalysisTolerance = LongDoubleHasExtraPrecision ? 1e-14L : 1e-10L;
+		static constexpr long double ComplexAnalysisResidueTolerance = 1e-8L;   // Default tolerance of Residue
+		static constexpr long double ComplexAnalysisCountTolerance = 1e-8L;     // Default tolerance of zero and pole counts, which differentiate numerically
 		static constexpr int ComplexAnalysisMaxDepth = 30;
 		static constexpr int ComplexAnalysisMaxEvaluations = 100000;
 		static constexpr int ComplexAnalysisInitialPanels = 2;
@@ -641,7 +671,7 @@ namespace MML
 
 		// Complex-step derivative step sizes
 		static constexpr long double ComplexStepH = LongDoubleHasExtraPrecision ? 1e-200L : 1e-100L;
-		static constexpr long double ComplexStepH2 = LongDoubleHasExtraPrecision ? 1e-100L : 1e-50L;
+		static constexpr long double ComplexStepH2 = LongDoubleHasExtraPrecision ? 2e-4L : 2e-3L;
 	};
 
 	// Convenience alias: PrecisionValues for the current Real type

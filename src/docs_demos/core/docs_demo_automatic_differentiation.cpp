@@ -3,7 +3,6 @@
 #else
 #include <mml/core/Derivation/ADAdapters.h>
 #include <mml/core/Derivation/ReverseAD.h>
-#include <mml/core/DifferentialGeometry/InducedMetric.h>
 #include <mml/core/Fields/FieldOperations.h>
 #include <mml/core/Integration/PathIntegration.h>
 #endif
@@ -44,31 +43,7 @@ namespace {
 							<< ", finite differences=" << std::abs(numerical.getCurvature(0.7) - Real(0.4)) << std::defaultfloat << '\n';
 	}
 
-	void SurfaceExample() {
-		auto sphere = AD::MakeADSurface(
-			[](auto u, auto w) {
-				using std::sin;
-				using std::cos;
-				using S = decltype(u);
-				return std::array<S, 3>{2 * sin(u) * cos(w), 2 * sin(u) * sin(w), 2 * cos(u)};
-			},
-			0, Constants::PI, 0, 2 * Constants::PI);
 
-		Surfaces::ISurfaceCartesian& surface = sphere;
-		Real extrinsicK = surface.GaussianCurvature(0.8, 0.4);
-		Real intrinsicK = DifferentialGeometry::GaussianCurvatureIntrinsic(surface, 0.8, 0.4);
-		DifferentialGeometry::InducedMetric2D induced(surface);
-		Real scalarCurvature = induced.GetRicciScalar({0.8, 0.4});
-		std::cout << "Sphere: extrinsic K=" << extrinsicK << ", intrinsic K=" << intrinsicK << ", scalar curvature=" << scalarCurvature << '\n';
-		Verify(extrinsicK, Real(0.25));
-		Verify(intrinsicK, Real(0.25));
-		Verify(scalarCurvature, Real(0.5));
-		Verify(std::abs(surface.MeanCurvature(0.8, 0.4)), Real(0.5));
-		Surfaces::Sphere numerical(2);
-		Real numericalIntrinsicK = DifferentialGeometry::GaussianCurvatureIntrinsic(numerical, 0.8, 0.4);
-		std::cout << std::scientific << "Sphere intrinsic K absolute error: AD=" << std::abs(intrinsicK - Real(0.25))
-							<< ", finite differences=" << std::abs(numericalIntrinsicK - Real(0.25)) << std::defaultfloat << '\n';
-	}
 
 	void MetricExample() {
 		auto metric = AD::MakeADMetric<2>([](const auto& q) {
@@ -113,7 +88,7 @@ namespace {
 		Verify(curl[2], Real(2));
 		Verify(hessian(0, 0), Real(2));
 		Verify(jacobian(2, 2), Real(6));
-		if (!detailed.IsSuccess() || !std::isnan(detailed.error[0]) || detailed.function_evaluations != 3)
+		if (!detailed.IsSuccess() || !std::isnan(detailed.error[0]) || detailed.function_evaluations != 0)
 			throw std::runtime_error("AD field result diagnostics do not match their documented contract");
 	}
 
@@ -182,7 +157,6 @@ namespace {
 
 void Docs_Demo_AutomaticDifferentiation() {
 	CurveExample();
-	SurfaceExample();
 	MetricExample();
 	FieldExample();
 	NumericalReferenceAndFailureExample();

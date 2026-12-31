@@ -431,8 +431,8 @@ namespace MML
 
 			// deg(u) < deg(v) (including the null dividend): quotient is null, remainder is u
 			if (n < nv) {
+				rout = u;   // first: qout may be the same object as u
 				qout = Polynom();
-				rout = u;
 				return;
 			}
 
@@ -554,6 +554,7 @@ namespace MML
 			using std::to_string;
 
 			std::ios_base::fmtflags f(stream.flags());
+			const auto oldPrecision = stream.precision();
 			stream << std::fixed << std::setw(width) << std::setprecision(precision);
 
 			bool first = true;
@@ -608,6 +609,7 @@ namespace MML
 			if (first) stream << CoefT(0);
 
 			stream.flags(f);
+			stream.precision(oldPrecision);
 			return stream;
 		}
 

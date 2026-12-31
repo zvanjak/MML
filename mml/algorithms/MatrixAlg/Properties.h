@@ -27,7 +27,7 @@ namespace MML::MatrixAlg
 		{
 			using Magnitude = MatrixMagnitude<Scalar>;
 			constexpr Magnitude tolerance = PrecisionValues<Magnitude>::IsMatrixDiagonalTolerance;
-			return {tolerance, tolerance};
+			return {Magnitude{}, tolerance};
 		}
 
 		template<MMLScalar Scalar>
@@ -35,14 +35,14 @@ namespace MML::MatrixAlg
 		{
 			using Magnitude = MatrixMagnitude<Scalar>;
 			constexpr Magnitude tolerance = PrecisionValues<Magnitude>::IsMatrixSymmetricTolerance;
-			return {tolerance, tolerance};
+			return {Magnitude{}, tolerance};
 		}
 
 		template<MMLScalar Scalar>
-		MatrixMagnitude<Scalar> EntryScale(const Matrix<Scalar>& matrix)
+		MatrixMagnitude<Scalar> EntryScale(const Matrix<Scalar>& matrix, MatrixMagnitude<Scalar> minimum = {})
 		{
 			using Magnitude = MatrixMagnitude<Scalar>;
-			Magnitude scale{1};
+			Magnitude scale = minimum;
 			for (int row = 0; row < matrix.rows(); ++row)
 				for (int col = 0; col < matrix.cols(); ++col)
 					scale = std::max(scale, static_cast<Magnitude>(std::abs(matrix(row, col))));
@@ -229,7 +229,7 @@ namespace MML::MatrixAlg
 		if (!IsSquare(matrix) || matrix.rows() == 0)
 			return false;
 		const int size = matrix.rows();
-		const auto scale = Detail::EntryScale(matrix);
+		const auto scale = Detail::EntryScale(matrix, MatrixMagnitude<Scalar>{1});
 		for (int row = 0; row < size; ++row)
 			for (int col = 0; col < size; ++col)
 			{
@@ -251,7 +251,7 @@ namespace MML::MatrixAlg
 		if (!IsSquare(matrix) || matrix.rows() == 0)
 			return false;
 		const int size = matrix.rows();
-		const auto scale = Detail::EntryScale(matrix);
+		const auto scale = Detail::EntryScale(matrix, MatrixMagnitude<Scalar>{1});
 		for (int row = 0; row < size; ++row)
 			for (int col = 0; col < size; ++col)
 			{
@@ -270,7 +270,7 @@ namespace MML::MatrixAlg
 					MatrixComparisonTolerance<MatrixMagnitude<Scalar>> tolerance = Detail::DefaultDiagonalTolerance<Scalar>())
 	{
 		Detail::ValidateTolerance(tolerance);
-		const auto scale = Detail::EntryScale(matrix);
+		const auto scale = Detail::EntryScale(matrix, MatrixMagnitude<Scalar>{1});
 		for (int row = 0; row < matrix.rows(); ++row)
 			for (int col = 0; col < matrix.cols(); ++col)
 				if (!Detail::IsApproximatelyZero(static_cast<MatrixMagnitude<Scalar>>(std::abs(matrix(row, col))), scale, tolerance))
@@ -284,13 +284,21 @@ namespace MML::MatrixAlg
 	{
 		if (!IsSquare(matrix) || matrix.rows() == 0)
 			throw MatrixDimensionError("IsNilpotent - matrix must be non-empty and square", matrix.rows(), matrix.cols(), -1, -1);
-		Matrix<Scalar> power = matrix;
+		if (IsZero(matrix, tolerance))
+			return true;
+		// Powers of a small matrix are small, nilpotent or not
+		Matrix<Scalar> normalized = matrix;
+		const auto scale = Detail::EntryScale(matrix);
+		for (int row = 0; row < matrix.rows(); ++row)
+			for (int col = 0; col < matrix.cols(); ++col)
+				normalized(row, col) /= scale;
+		Matrix<Scalar> power = normalized;
 		for (int exponent = 1; exponent <= matrix.rows(); ++exponent)
 		{
 			if (IsZero(power, tolerance))
 				return true;
 			if (exponent < matrix.rows())
-				power = power * matrix;
+				power = power * normalized;
 		}
 		return false;
 	}

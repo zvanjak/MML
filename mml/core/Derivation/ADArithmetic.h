@@ -111,7 +111,7 @@ namespace MML::AD::Detail
         if constexpr (std::is_floating_point_v<T>)
         {
             int exponent;
-            std::frexp(x, &exponent);
+            static_cast<void>(std::frexp(x, &exponent));
             return exponent;
         }
         else
@@ -174,7 +174,7 @@ namespace MML::AD::Detail
             if (IsZero(numerator))
                 return T(0);
             int denominatorExponent;
-            std::frexp(Primal(b), &denominatorExponent);
+            static_cast<void>(std::frexp(Primal(b), &denominatorExponent));
             const T denominator = ScaleJet(b, -denominatorExponent);
             return ScaleJet((numerator / denominator) / denominator, exponent - 2 * denominatorExponent);
         }

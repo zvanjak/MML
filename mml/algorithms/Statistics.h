@@ -44,6 +44,13 @@ namespace MML {
 					throw StatisticsError("Data must be finite in unweighted statistics");
 			}
 
+			/// Order statistics accept infinities, but NaN has no place in an ordering.
+			inline void RequireOrderedData(const Vector<Real>& data) {
+				for (int i = 0; i < data.size(); ++i)
+					if (std::isnan(data[i]))
+						throw StatisticsError("Data must not contain NaN in order statistics");
+			}
+
 			inline Real RequireFiniteResult(Real value) {
 				if (!std::isfinite(value))
 					throw StatisticsError("Result overflow in unweighted statistics");
@@ -71,7 +78,7 @@ namespace MML {
 				}
 
 				int exponent;
-				std::frexp(maximum, &exponent);
+				static_cast<void>(std::frexp(maximum, &exponent));
 				CompensatedSum scaled, small;
 				for (int i = 0; i < n; ++i) {
 					Real value = valueAt(i);
@@ -105,7 +112,7 @@ namespace MML {
 					RequireFiniteData(valueAt(i));
 					maximum = std::max(maximum, std::abs(valueAt(i)));
 				}
-				std::frexp(maximum, &result.exponent);
+				static_cast<void>(std::frexp(maximum, &result.exponent));
 				result.origin = std::scalbn(valueAt(0), -result.exponent);
 				CompensatedSum offsets;
 				for (int i = 0; i < n; ++i)
@@ -315,7 +322,8 @@ namespace MML {
 			int n = data.size();
 			if (n <= 0)
 				throw StatisticsError("Vector size must be greater than 0 in Percentile");
-			if (p < 0.0 || p > 100.0)
+			StatisticsDetail::RequireOrderedData(data);
+			if (!(p >= 0.0 && p <= 100.0))
 				throw StatisticsError("Percentile must be in range [0, 100]");
 
 			// Create a sorted copy
@@ -357,6 +365,7 @@ namespace MML {
 			int n = data.size();
 			if (n <= 0)
 				throw StatisticsError("Vector size must be greater than 0 in Quartiles");
+			StatisticsDetail::RequireOrderedData(data);
 
 			// Sort once instead of calling Percentile three times (each of which sorts)
 			std::vector<Real> sorted(n);
@@ -393,6 +402,7 @@ namespace MML {
 			int n = data.size();
 			if (n <= 0)
 				throw StatisticsError("Vector size must be greater than 0 in Range");
+			StatisticsDetail::RequireOrderedData(data);
 
 			Real minVal = data[0];
 			Real maxVal = data[0];
@@ -435,6 +445,7 @@ namespace MML {
 			int n = data.size();
 			if (n <= 0)
 				throw StatisticsError("Vector size must be greater than 0 in MinMax");
+			StatisticsDetail::RequireOrderedData(data);
 
 			minVal = data[0];
 			maxVal = data[0];
@@ -468,6 +479,7 @@ namespace MML {
 			int n = data.size();
 			if (n <= 0)
 				throw StatisticsError("Vector size must be greater than 0 in Mode");
+			StatisticsDetail::RequireOrderedData(data);
 			if (n == 1)
 				return data[0];
 
@@ -870,7 +882,7 @@ namespace MML {
 				// Perfect correlation - t approaches infinity
 				tStat = (r > 0) ? std::numeric_limits<Real>::infinity() : -std::numeric_limits<Real>::infinity();
 			} else {
-				tStat = r * std::sqrt(static_cast<Real>(df) / (MML::Real(1.0) - r2));
+				tStat = r * std::sqrt(static_cast<Real>(df) / ((MML::Real(1.0) - r) * (MML::Real(1.0) + r)));
 			}
 
 			return CorrelationResult(r, tStat, df);

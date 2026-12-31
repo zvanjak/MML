@@ -10,7 +10,8 @@ namespace {
 		if constexpr (std::is_same_v<Real, float>) {
 			const Real operations = Real(3) * fineSteps;
 			const Real gamma = operations * Precision::Eps / (1 - operations * Precision::Eps);
-			const Real roundoffFloor = gamma * stateScale;
+			// Each step may also leave a Newton residual of newton_tol relative to the state
+			const Real roundoffFloor = (gamma + fineSteps * Precision::ZeroTolerance) * stateScale;
 			CAPTURE(coarseError, fineError, roundoffFloor);
 			REQUIRE((fineError < coarseError || (coarseError <= roundoffFloor && fineError <= roundoffFloor)));
 		} else {

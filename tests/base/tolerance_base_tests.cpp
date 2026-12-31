@@ -14,7 +14,6 @@
 #include <mml/base/SparseMatrix/SparseMatrixCOO.h>
 #include <mml/base/SparseMatrix/SparseMatrixCSR.h>
 #include <mml/base/Quaternions.h>
-#include <mml/base/Combinatorics.h>
 #include <mml/base/AlgorithmTypes.h>
 #endif
 
@@ -82,11 +81,5 @@ namespace MML::Tests::Base::ToleranceBaseTests
 		REQUIRE(Quaternion::Slerp(a, b, 0.5).IsUnit());
 	}
 
-	TEST_CASE("ToleranceBase_bernoulli_zeta_tail_converges_to_roundoff", "[tolerance][base]")
-	{
-		// The zeta-series Bernoulli path used an unreachable 1e-18 relative cutoff; with Eps it still agrees
-		REQUIRE(Combinatorics::BernoulliReal(40) == Catch::Approx(-261082718496449122051.0 / 13530.0).epsilon(1e-6));
-		REQUIRE(Combinatorics::BernoulliReal(60) == Catch::Approx(-2.1399949257225335e+34).epsilon(1e-9));   // zeta path (B_60)
-		REQUIRE(std::isfinite(Combinatorics::BernoulliReal(100)));
-	}
+
 }

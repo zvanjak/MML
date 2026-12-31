@@ -5,7 +5,7 @@
 - `mml/core/Fields/VectorFieldOperations.h` - Divergence and curl
 - `mml/core/Fields/FieldOperations.h` - Backward-compatible aggregate including both focused headers
 - `mml/MMLSingularityHandling.h` - Shared singularity policy and safe division
-- `mml/core/DifferentialGeometry/CoordinateSingularities.h` - Coordinate-specific detection and reciprocal helpers
+- `mml/core/Fields/CoordinateSingularities.h` - Coordinate-specific detection and reciprocal helpers
 
 Numerical calculation of fundamental field operations in various coordinate systems. These operations are essential for physics simulations, fluid dynamics, electromagnetism, and differential geometry.
 
@@ -24,7 +24,8 @@ curl, and Laplacian methods share the following rules:
 
 - First derivatives accept orders **0/default, 1, 2, 4, 6, 8**. Laplacians accept
   **0/default, 2, 4** only; other orders fail before calling the field. Order 0
-  uses an available derivative provider, otherwise the fourth-order stencil.
+  uses an available derivative provider, otherwise differences that find their
+  own step.
   Explicit orders force numerical sampling, including for provider-backed fields.
 - `function_evaluations` counts actual calls to the original field's `operator()`,
   including an attempted call that throws. It does **not** count derivative
@@ -880,17 +881,18 @@ support only orders 0, 2, and 4.
 
 | `der_order` | Accuracy | Cost | Use Case |
 |-------------|----------|------|----------|
-| 0 | Provider, otherwise fourth-order stencil | Depends on path | Default/provider dispatch |
+| 0 | Provider, otherwise extrapolated differences that find their own step | High (about 8 calls per derivative) | Default: any field, also close to a singularity or in SI units |
 | 1 | O(h), forward difference | Lowest | Quick estimates |
 | 2 | O(h²), central difference | Low | Low-cost central estimates |
-| 4 | O(h⁴) | Medium | Default numerical stencil |
+| 4 | O(h⁴) | Medium | Smooth fields that change on a scale of about max(1, \|x\|) |
 | 6 | O(h⁶) | High | Higher-order numerical estimates |
 | 8 | O(h⁸) | Highest | Higher-order numerical estimates |
 
 **Recommendation:** Start with order 0 to use an available derivative provider or
-the default numerical stencil. Explicit orders bypass providers.
+the adaptive differences. Explicit orders bypass providers and use a fixed step:
+their results are wrong where the field changes on a much smaller scale.
 
-Numerical steps depend on `Real`'s machine epsilon and the coordinate magnitude.
+Fixed numerical steps depend on `Real`'s machine epsilon and the coordinate magnitude.
 In particular, the first-order result has a genuine forward-difference bias even
 for a quadratic field; it should not be compared against an analytical derivative
 using a double-precision-only accuracy target when `Real=float`. Sample

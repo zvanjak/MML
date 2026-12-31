@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(MinimalMathLibrary VERSION 1.0.0 LANGUAGES CXX)
+project(MinimalMathLibrary VERSION 2.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,7 +11,7 @@ if(MSVC)
 endif()
 
 # Options
-option(MML_BUILD_DEVELOPMENT_TARGETS "Build demos, examples, tools, book apps, and tests" ON)
+option(MML_BUILD_DEVELOPMENT_TARGETS "Build demos, examples, tools, and tests" ON)
 set(_MML_DEVELOPMENT_TARGET_DEFAULT ${MML_BUILD_DEVELOPMENT_TARGETS})
 option(BUILD_SINGLE_HEADER_TESTS "Build single header tests (requires regenerating MML.h)" OFF)
 option(BUILD_INTEGRATION_TESTS "Build long-running integration tests (N-body, large systems)" OFF)
@@ -20,9 +20,8 @@ option(MML_BUILD_TESTS "Build MML unit test targets" ${_MML_DEVELOPMENT_TARGET_D
 option(MML_BUILD_ALL_PRECISION_TESTS "Build test targets for float, double, and long double" OFF)
 option(MML_BUILD_EXAMPLES "Build MML demo, README, and example applications" ${_MML_DEVELOPMENT_TARGET_DEFAULT})
 option(MML_BUILD_DOCS_DEMOS "Build documentation demo applications" ${_MML_DEVELOPMENT_TARGET_DEFAULT})
-option(MML_BUILD_BOOK "Build book and MPL demo applications" OFF)
 option(MML_BUILD_VISUALIZATION_EXAMPLES "Build visualization example applications" ${_MML_DEVELOPMENT_TARGET_DEFAULT})
-option(MML_BUILD_TOOLS "Build utility applications" OFF)
+option(MML_BUILD_TOOLS "Build utility applications" ${_MML_DEVELOPMENT_TARGET_DEFAULT})
 option(BUILD_TESTING "Build tests and enable CTest integration" ${_MML_DEVELOPMENT_TARGET_DEFAULT})
 
 # =============================================================================
@@ -93,11 +92,9 @@ endif()
 
 # Treat diagnostics from first-party targets as build failures. This is placed
 # after fetched dependencies so their warning policies remain independent.
-if(MSVC)
-    add_compile_options(/WX)
-elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    add_compile_options(-Werror)
-endif()
+# Switch OFF (-DMML_WARNINGS_AS_ERRORS=OFF) for discovery builds, e.g. to list
+# every call site of a [[deprecated]] spelling during a rename.
+include(cmake/MMLCompilerWarnings.cmake)
 
 # Add subdirectories for optional applications and tooling
 if(MML_BUILD_EXAMPLES)
@@ -109,25 +106,12 @@ if(MML_BUILD_DOCS_DEMOS)
     add_subdirectory(src/docs_demos)
 endif()
 
-if(MML_BUILD_BOOK AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/book/CMakeLists.txt")
-    add_subdirectory(src/book)
-endif()
-
-if(MML_BUILD_BOOK AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/book/mpl_demo_app/CMakeLists.txt")
-    add_subdirectory(src/book/mpl_demo_app)
-endif()
-
 if(MML_BUILD_VISUALIZATION_EXAMPLES)
     add_subdirectory(src/visualization_examples)
 endif()
 
-if(MML_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/utils_app/CMakeLists.txt")
+if(MML_BUILD_TOOLS)
     add_subdirectory(tools/utils_app)
-endif()
-
-# Book chapters (standalone applications)
-if(MML_BUILD_BOOK AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/book/chapters/CMakeLists.txt")
-    add_subdirectory(src/book/chapters)
 endif()
 
 # Precision testing application
@@ -150,7 +134,6 @@ set(_MML_EXAMPLE_AGGREGATE_TARGETS)
 foreach(example_aggregate_target
     MML_CodeExamples
     MML_DocsApp
-    MPL_DemoApp
     MML_VisualizationApp
 )
     if(TARGET ${example_aggregate_target})
@@ -167,11 +150,6 @@ foreach(example_target
     Example04_CollisionSim2D
     Example05_RigidBody
     Example06_LorentzTransform
-    Example07_EMFields
-    Example08_GRExamples
-    Example09_TypedFormsGradient
-    Example10_TypedFormsFlux
-    Example11_VectorSpaces
     Example12_Statistics
 )
     if(TARGET ${example_target})
@@ -210,7 +188,7 @@ if(MML_INSTALL)
     )
 
     # Install license
-    install(FILES LICENSE
+    install(FILES LICENSE.md
         DESTINATION ${CMAKE_INSTALL_DOCDIR}
     )
 

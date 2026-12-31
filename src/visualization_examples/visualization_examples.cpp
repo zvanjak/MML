@@ -198,15 +198,15 @@ bool Run_Visualization(const char* viz_type)
         return true;
     }
     else if (strcmp(viz_type, "forms_3d") == 0) {
-        Show_Typed_Forms_3D_Visualization();
+        std::cout << "Typed forms visualization moved to MML-Packages-Private examples/mml_ext.\n";
         return true;
     }
     else if (strcmp(viz_type, "forms_field_3d") == 0) {
-        Show_Typed_Forms_Vortex_Tube_Visualization();
+        std::cout << "Typed forms visualization moved to MML-Packages-Private examples/mml_ext.\n";
         return true;
     }
     else if (strcmp(viz_type, "forms_em_3d") == 0) {
-        Show_Typed_Forms_EM_Dipole_Visualization();
+        std::cout << "Typed forms visualization moved to MML-Packages-Private examples/mml_ext.\n";
         return true;
     }
     else if (strcmp(viz_type, "spherical_coord") == 0) {
@@ -233,9 +233,7 @@ bool Run_Visualization(const char* viz_type)
         // Show_Vector_Field_3D_Examples();
         // Show_Particle_Visualizer_2D_Examples();
         // Show_Particle_Visualizer_3D_Examples();
-        Show_Typed_Forms_3D_Visualization();
-        Show_Typed_Forms_Vortex_Tube_Visualization();
-        Show_Typed_Forms_EM_Dipole_Visualization();
+        std::cout << "Typed forms visualizations moved to MML-Packages-Private examples/mml_ext.\n";
         return true;
     }
     else if (strcmp(viz_type, "--help") == 0 || strcmp(viz_type, "-h") == 0) {

@@ -137,17 +137,13 @@ namespace MML {
 			result.status == AlgorithmStatus::Success)
 		{
 			if (!PrepareDAETrajectoryPoint(result, step)) break;
-			const Real remaining = t_end - t_current;
-			Real h = direction * std::min(std::abs(h_main), std::abs(remaining));
-			// Snap grid-roundoff at the endpoint without discarding genuine short intervals.
-			if (std::abs(remaining - h_main) <= std::abs(h_main) * Precision::MinimumStepRatio)
-				h = remaining;
-			const Real t_next = h == remaining ? t_end : t_current + h;
+			const DAETimeStep timeStep = LimitDAETimeStep(t_current, t_end, h_main, step - 1);
+			const Real h = timeStep.h, t_next = timeStep.nextTime;
 			if (!ValidateDAETimeStep(t_current, t_next, result, "BDF4")) break;
 
 			Vector<Real> x_new = x_history[0];
 			Vector<Real> y_new = y_history[0];
-			if (step <= 3 || std::abs(h - h_main) > DAETimeTolerance(t_end, h_main)) {
+			if (step <= 3 || timeStep.clipped) {
 				// High-order starting values preserve BDF4 convergence (Hairer-Wanner, Solving ODEs II).
 				// Reuse the L-stable collocation solver, including its algebraic stage constraints.
 				DAESolverConfig starterConfig = config;

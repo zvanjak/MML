@@ -62,8 +62,7 @@ namespace MML
 
 			/// Check if correlation is significant at given alpha level
 			bool IsSignificant(Real alpha = Real(0.05)) const {
-				const Real criticalZ = (alpha <= Real(0.01)) ? Real(2.576) : Real(1.96);
-				return std::abs(zScore) > criticalZ;
+				return std::erfc(std::abs(zScore) / std::sqrt(Real(2))) < alpha;
 			}
 		};
 

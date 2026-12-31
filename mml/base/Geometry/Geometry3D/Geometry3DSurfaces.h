@@ -76,23 +76,21 @@ namespace MML
 		{
 			// Check if a^2 + b^2 = c^2 (Pythagorean theorem) with tolerance
 			Real a = A(), b = B(), c = C();
-			return (std::abs(a*a + b*b - c*c) < eps) || 
-						(std::abs(a*a + c*c - b*b) < eps) || 
-						(std::abs(b*b + c*c - a*a) < eps);
+			return detail::GeometryHasRightAngle(a, b, c, eps);
 		}
 		
 		/// @brief Tests if this is an isosceles triangle (two equal sides)
 		bool IsIsosceles(Real eps = Precision::Triangle3DIsIsoscelesTolerance) const
 		{
 			Real a = A(), b = B(), c = C();
-			return (std::abs(a - b) < eps) || (std::abs(a - c) < eps) || (std::abs(b - c) < eps);
+			return detail::GeometryLengthsEqual(a, b, std::max({a, b, c}), eps) || detail::GeometryLengthsEqual(a, c, std::max({a, b, c}), eps) || detail::GeometryLengthsEqual(b, c, std::max({a, b, c}), eps);
 		}
 		
 		/// @brief Tests if this is an equilateral triangle (all sides equal)
 		bool IsEquilateral(Real eps = Precision::Triangle3DIsEquilateralTolerance) const
 		{
 			Real a = A(), b = B(), c = C();
-			return (std::abs(a - b) < eps) && (std::abs(a - c) < eps);
+			return detail::GeometryLengthsEqual(a, b, std::max({a, b, c}), eps) && detail::GeometryLengthsEqual(a, c, std::max({a, b, c}), eps);
 		}
 
 		/// @brief Gets the centroid (center of mass)
@@ -109,8 +107,8 @@ namespace MML
 
 		/// @brief Tests if a point is inside the triangle
 		/// @param pnt The point to test
-		/// @param eps Tolerance: maximum distance from the triangle's plane, and slack on the
-		///            barycentric boundary tests
+		/// @param eps Tolerance: maximum distance from the triangle's plane relative to its longest side, and
+		///            slack on the barycentric boundary tests
 		/// @details The point must lie in the plane of the triangle (within eps) AND have
 		///          barycentric coordinates in [0, 1]. Without the plane test every point whose
 		///          projection falls inside the triangle was reported inside (analysis v4, BASE D11).
@@ -125,7 +123,8 @@ namespace MML
 			const Real normalLength = normal.NormL2();
 			if (normalLength == 0.0)
 				return false; // degenerate triangle
-			if (std::abs(ScalarProduct(normal, v2)) / normalLength > eps)
+			const Real size = std::max({A(), B(), C()});
+			if (std::abs(ScalarProduct(normal, v2)) / normalLength > eps * size)
 				return false;
 
 			// Barycentric coordinates within the plane

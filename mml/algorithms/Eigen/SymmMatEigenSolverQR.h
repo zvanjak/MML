@@ -123,7 +123,7 @@ namespace MML {
 			// Overflow guard: exact power-of-two scaling; absolute tolerance follows the scaling,
 			// the relative deflation term tol*(|d_i|+|d_{i+1}|) is scale invariant.
 			const Real scale = detail::SelfAdjointScale(maxAbs);
-			const Real tolScaled = tol / scale;
+			const Real tolScaled = detail::SelfAdjointTolerance(tol, maxAbs) / scale;
 			if (scale != 1)
 				for (int i = 0; i < n; i++)
 					for (int j = 0; j < n; j++)

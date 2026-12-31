@@ -58,7 +58,7 @@ namespace MML
 
 			try
 			{
-				Serializer::detail::ApplyTextFormat(out, precision);
+				const TextIO::ScopedTextFormat format(out, precision);
 				if (auto headerResult = WriteRealFuncHeader(out, SerializeFormatType::REAL_FUNCTION, title, x1, x2, numPoints); !headerResult.success)
 					return headerResult;
 
@@ -101,7 +101,7 @@ namespace MML
 
 			try
 			{
-				Serializer::detail::ApplyTextFormat(out, precision);
+				const TextIO::ScopedTextFormat format(out, precision);
 				if (auto headerResult = WriteRealFuncHeader(out, SerializeFormatType::REAL_FUNCTION, title, points[0], points[points.size() - 1], static_cast<int>(points.size())); !headerResult.success)
 					return headerResult;
 
@@ -142,7 +142,7 @@ namespace MML
 
 			try
 			{
-				Serializer::detail::ApplyTextFormat(out, precision);
+				const TextIO::ScopedTextFormat format(out, precision);
 				if (auto headerResult = WriteRealFuncHeader(out, SerializeFormatType::REAL_FUNCTION_EQUALLY_SPACED, title, x1, x2, numPoints); !headerResult.success)
 					return headerResult;
 
@@ -199,7 +199,7 @@ namespace MML
 
 			try
 			{
-				Serializer::detail::ApplyTextFormat(out, precision);
+				const TextIO::ScopedTextFormat format(out, precision);
 				if (auto headerResult = WriteRealMultiFuncHeader(out, title, static_cast<int>(funcs.size()), legend, x1, x2, numPoints); !headerResult.success)
 					return headerResult;
 

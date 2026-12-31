@@ -15,6 +15,7 @@
 #include <mml/core/Integration/GaussKronrod.h>
 
 #include <cmath>
+#include <limits>
 
 using namespace MML;
 using namespace MML::Integration;
@@ -51,7 +52,7 @@ TEST_CASE("IntegrateGK15 - basic polynomial integrals", "[gauss-kronrod][integra
 		REQUIRE(result.value == Approx(1.0 / 3.0).epsilon(TOL(1e-14, 1e-5)));
 	}
 
-	SECTION("High-degree polynomial (exact for degree ≤ 29)")
+	SECTION("High-degree polynomial (exact for degree ≤ 23)")
 	{
 		// ∫₀¹ x^10 dx = 1/11
 		auto f = [](Real x) { return std::pow(x, 10); };
@@ -122,7 +123,7 @@ TEST_CASE("IntegrateGK31 - highest accuracy tests", "[gauss-kronrod][integration
 		REQUIRE(result.value == Approx(Constants::PI / 2.0).epsilon(TOL(1e-14, 1e-5)));
 	}
 
-	SECTION("High-degree polynomial (exact for degree ≤ 61)")
+	SECTION("High-degree polynomial (exact for degree ≤ 47)")
 	{
 		// ∫₀¹ x^20 dx = 1/21
 		auto f = [](Real x) { return std::pow(x, 20); };
@@ -265,13 +266,13 @@ TEST_CASE("Gauss-Kronrod vs other integration methods", "[gauss-kronrod][integra
 {
 	SECTION("Comparison with exact polynomial integration")
 	{
-		// G7K15 should be exact for polynomials up to degree 29
-		// G10K21 should be exact for polynomials up to degree 41
-		// G15K31 should be exact for polynomials up to degree 61
+		// G7K15 should be exact for polynomials up to degree 23
+		// G10K21 should be exact for polynomials up to degree 31
+		// G15K31 should be exact for polynomials up to degree 47
 		
-		// Test with degree 25 polynomial (should be exact for all rules)
-		auto f = [](Real x) { return std::pow(x, 25); };
-		Real expected = MML::Real(1.0) / MML::Real(26.0);  // ∫₀¹ x^25 dx = 1/26
+		// Test with degree 23 polynomial (should be exact for all rules)
+		auto f = [](Real x) { return std::pow(x, 23); };
+		Real expected = MML::Real(1.0) / MML::Real(24.0);  // ∫₀¹ x^23 dx = 1/24
 		
 		auto result15 = IntegrateGK15Detailed(f, 0.0, 1.0);
 		auto result21 = IntegrateGK21Detailed(f, 0.0, 1.0);
@@ -389,4 +390,55 @@ TEST_CASE("IntegrateGKAdaptiveDetailed - values match simple API", "[gauss-kronr
 
 	REQUIRE(detailed.value == Approx(simple.value).epsilon(TOL(1e-14, 1e-5)));
 	REQUIRE(detailed.function_evaluations == simple.function_evaluations);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////
+///              SCALING: FAST PATH AND OVERFLOW / UNDERFLOW FALLBACK                   ///
+///////////////////////////////////////////////////////////////////////////////////////////
+
+TEST_CASE("IntegrationDetail::Product equals the scaled product", "[gauss-kronrod][integration][scaling]")
+{
+	const Real large = std::numeric_limits<Real>::max() / 2;
+	const Real small = std::numeric_limits<Real>::min() * 2;
+	using IntegrationDetail::Product;
+
+	const Real a = static_cast<Real>(0.3), b = static_cast<Real>(-1.7), c = static_cast<Real>(12.9);
+	REQUIRE(Product({a, b, c}) == a * b * c);
+	REQUIRE(Product({a, 0, c}) == 0);
+	// The partial products overflow or underflow, the results do not
+	REQUIRE(Product({large, 4, static_cast<Real>(0.125)}) == large / 2);
+	REQUIRE(Product({small, static_cast<Real>(0.125), 16}) == small * 2);
+}
+
+TEST_CASE("IntegrateGK15 - extreme magnitudes use the scaled path", "[gauss-kronrod][integration][scaling]")
+{
+	const Real huge = std::numeric_limits<Real>::max() / 4;
+	const Real tiny = std::numeric_limits<Real>::min() / 16;
+	const Real tolerance = TOL(1e-13, 1e-5);
+
+	SECTION("Sum over the reference interval would overflow")
+	{
+		const Real value = std::numeric_limits<Real>::max() / static_cast<Real>(1.5);
+		const Real width = static_cast<Real>(0.001);
+		const Real result = IntegrateGK15([=](Real) { return value; }, 0, width);
+		REQUIRE(result / value == Approx(width).epsilon(tolerance));
+	}
+	SECTION("Subnormal values over a wide interval")
+	{
+		const Real result = IntegrateGK15([=](Real) { return tiny; }, 0, huge);
+		REQUIRE(result == Approx((tiny * 16) * (huge / 16)).epsilon(tolerance));
+	}
+	SECTION("Every abscissa is evaluated once on both paths")
+	{
+		int calls = 0;
+		static_cast<void>(IntegrateGK15([&](Real) { ++calls; return Real(1); }, 0, 1));
+		REQUIRE(calls == 15);
+		calls = 0;
+		static_cast<void>(IntegrateGK15([&](Real) { ++calls; return tiny; }, 0, 1));
+		REQUIRE(calls == 15);
+	}
+	SECTION("Results that do not fit are still rejected")
+	{
+		REQUIRE_THROWS_AS(IntegrateGK15([=](Real) { return huge; }, 0, 100), NumericalMethodError);
+	}
 }

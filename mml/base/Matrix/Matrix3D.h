@@ -384,19 +384,22 @@ namespace MML {
 
 		/// @brief In-place scalar multiplication.
 		Matrix3D& operator*=(const Type& scalar) {
-			for (auto& elem : _data) elem *= scalar;
+			const Type factor = scalar; // may refer to an element of this object
+			for (auto& elem : _data) elem *= factor;
 			return *this;
 		}
 
 		/// @brief In-place scalar division.
 		Matrix3D& operator/=(const Type& scalar) {
-			for (auto& elem : _data) elem /= scalar;
+			const Type factor = scalar; // may refer to an element of this object
+			for (auto& elem : _data) elem /= factor;
 			return *this;
 		}
 
 		/// @brief In-place scalar addition.
 		Matrix3D& operator+=(const Type& scalar) {
-			for (auto& elem : _data) elem += scalar;
+			const Type factor = scalar; // may refer to an element of this object
+			for (auto& elem : _data) elem += factor;
 			return *this;
 		}
 

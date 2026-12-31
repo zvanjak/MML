@@ -115,9 +115,14 @@ TEST_CASE("Boundary Newton - scalar shooting failure status and refinement budge
 		CHECK(result.failureReason == BVPFailureReason::InvalidConfiguration);
 	}
 	SECTION("Parameter convergence does not invent boundary convergence") {
-		system.scale = 4 / Precision::BVPTolerance;
-		BVPShootingSolver solver(system, 1, Precision::BVPTolerance, 50);
-		const auto result = solver.solvePositionBVP(0, 1, 0, 1, 0, 1);
+		// y'' = 400 y: one unit in the last place of y'(0) changes y(2) by far more than the tolerance
+		class StiffODE : public IODESystem {
+		public:
+			int getDim() const override { return 2; }
+			void derivs(Real, const Vector<Real>& x, Vector<Real>& f) const override { f[0] = x[1]; f[1] = 400 * x[0]; }
+		} stiff;
+		BVPShootingSolver solver(stiff, 500, Precision::BVPTolerance, 100);
+		const auto result = solver.solvePositionBVP(0, 1, 1, 1, -19, -21);
 		CHECK_FALSE(result.converged);
 		CHECK(result.status == AlgorithmStatus::ToleranceUnachievable);
 		CHECK(result.failureReason == BVPFailureReason::RootFindingFailed);

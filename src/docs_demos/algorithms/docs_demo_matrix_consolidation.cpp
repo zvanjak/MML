@@ -1,7 +1,5 @@
 #include <mml/algorithms/MatrixAlg/MatrixInversion.h>
 #include <mml/algorithms/MatrixSingularity.h>
-#include <mml/core/DifferentialGeometry/Metric.h>
-#include <mml/base/DifferentialGeometry/FrameTags.h>
 #include <mml/tools/ConsolePrinter.h>
 
 #include <iostream>
@@ -16,11 +14,6 @@ void Docs_Demo_MatrixConsolidation()
 	if (!(matrix * inverse).IsIdentity(Precision::LooseTolerance))
 		throw std::runtime_error("LU inversion residual regression");
 	MatrixAlg::Invert(matrix);
-	MatrixNM<Real, 2, 2> fixed{2, 0, 0, 4};
-	const auto fixedInverse = MatrixAlg::Inverse(fixed);
-	const Metric<2, Cartesian2> metric(fixed);
-	if (!IsNearlyEqual(metric.contravariantComponents()(1, 1), fixedInverse(1, 1)))
-		throw std::runtime_error("Typed metric inversion regression");
 	MatrixPrintFormat format = MatrixPrintFormat::Compact();
 	format.width = 0;
 	format.zeroThreshold = Precision::GeometryEpsilon;

@@ -4,7 +4,6 @@
 #ifndef MML_SINGLE_HEADER_INCLUDE
 #include <mml/core/Derivation/ADAdapters.h>
 #include <mml/core/Derivation/ADJacobians.h>
-#include <mml/core/DifferentialGeometry/InducedMetric.h>
 #include <mml/core/Fields/FieldOperations.h>
 #include <mml/core/Integration/PathIntegration.h>
 #endif
@@ -28,15 +27,6 @@ namespace {
 		CHECK(y.deriv.value.value == Catch::Approx(first).margin(TOL(1e-12, Precision::EqualityTolerance)));
 		CHECK(y.deriv.deriv.value == Catch::Approx(second).margin(TOL(1e-12, Precision::EqualityTolerance)));
 		CHECK(y.deriv.deriv.deriv == Catch::Approx(third).margin(TOL(1e-12, Precision::EqualityTolerance)));
-	}
-
-	auto SphereExpression(Real radius) {
-		return [radius](auto u, auto w) {
-			using std::sin;
-			using std::cos;
-			using S = decltype(u);
-			return std::array<S, 3>{radius * sin(u) * cos(w), radius * sin(u) * sin(w), radius * cos(u)};
-		};
 	}
 
 	struct NumericalMetric : MetricTensorField<2> {
@@ -241,42 +231,7 @@ TEST_CASE("AD curves drive base geometry and arc length without stencils", "[ADA
 	CHECK_THROWS_AS(circle.EvaluateDerivative(0, 4), DomainError);
 }
 
-TEST_CASE("AD surfaces support extrinsic and intrinsic curvature through base references", "[ADAdapters][Surfaces][Metric]") {
-	for (Real radius : {MML::Real(0.1), MML::Real(1.0), MML::Real(10.0)}) {
-		auto sphere = AD::MakeADSurface(SphereExpression(radius), 0, Constants::PI, 0, 2 * Constants::PI);
-		Surfaces::ISurfaceCartesian& base = sphere;
-		const VectorN<Real, 2> x{MML::Real(0.8), MML::Real(0.4)};
-		CHECK(base.GaussianCurvature(x[0], x[1]) == Catch::Approx(1 / (radius * radius)).epsilon(TOL(1e-12, Precision::EqualityTolerance)));
-		CHECK(std::abs(base.MeanCurvature(x[0], x[1])) == Catch::Approx(1 / radius).epsilon(TOL(1e-12, Precision::EqualityTolerance)));
-		CHECK(base.Normal(x[0], x[1]).NormL2() == Catch::Approx(1));
-		Real k1, k2;
-		base.PrincipalCurvatures(x[0], x[1], k1, k2);
-		CHECK(k1 * k2 == Catch::Approx(1 / (radius * radius)).epsilon(TOL(1e-12, Precision::EqualityTolerance)));
-		DifferentialGeometry::InducedMetric2D metric(base);
-		CHECK(metric.GetRicciScalar(x) == Catch::Approx(2 / (radius * radius)).epsilon(TOL(1e-11, Precision::EqualityTolerance)));
-		CHECK(DifferentialGeometry::GaussianCurvatureIntrinsic(base, x[0], x[1]) ==
-					Catch::Approx(base.GaussianCurvature(x[0], x[1])).epsilon(TOL(1e-11, Precision::EqualityTolerance)));
-		CHECK(metric.GetRiemannCurvatureTensor(0, 1, 0, 1, x) == Catch::Approx(std::pow(std::sin(x[0]), 2)).epsilon(TOL(1e-12, Precision::EqualityTolerance)));
-		Surfaces::Sphere numerical(radius);
-		const Real numericalK = DifferentialGeometry::GaussianCurvatureIntrinsic(numerical, x[0], x[1]);
-		const Real exactK = 1 / (radius * radius);
-		CHECK(std::isfinite(numericalK));
-		CHECK(std::abs(DifferentialGeometry::GaussianCurvatureIntrinsic(base, x[0], x[1]) - exactK) <=
-					std::abs(numericalK - exactK) / 1000 + 64 * Precision::Eps * std::abs(exactK));
-	}
-	auto plane = AD::MakeADSurface([](auto u, auto v) {
-		using S = decltype(u);
-		return std::array<S, 3>{u, v, S(0)};
-	});
-	CHECK(plane.GaussianCurvature(MML::Real(0.3), MML::Real(0.4)) == 0);
-	CHECK(DifferentialGeometry::GaussianCurvatureIntrinsic(plane, MML::Real(0.3), MML::Real(0.4)) == 0);
-	auto degenerate = AD::MakeADSurface([](auto u, auto v) {
-		using S = decltype(u);
-		return std::array<S, 3>{u + v, S(0), S(0)};
-	});
-	CHECK_THROWS_AS(degenerate.GaussianCurvature(0, 0), DomainError);
-	CHECK_THROWS_AS(DifferentialGeometry::GaussianCurvatureIntrinsic(degenerate, 0, 0), SingularMatrixError);
-}
+
 
 TEST_CASE("AD metrics compute connection and Riemann without numerical differentiation", "[ADAdapters][Metric]") {
 	int realCalls = 0;
@@ -424,17 +379,7 @@ TEST_CASE("AD metric inverse derivatives work with variable off-diagonal and Lor
 	CHECK_THROWS_AS(asymmetric.GetRicciScalar(x), DomainError);
 }
 
-TEST_CASE("AD surface mixed derivatives recover negative Gaussian curvature", "[ADAdapters][Surfaces]") {
-	auto saddle = AD::MakeADSurface([](auto u, auto v) {
-		using S = decltype(u);
-		return std::array<S, 3>{u, v, u * u - v * v};
-	});
-	const Real u = MML::Real(0.3), v = -MML::Real(0.2);
-	const Real expected = -4 / std::pow(1 + 4 * u * u + 4 * v * v, MML::Real(2));
-	CHECK(saddle.GaussianCurvature(u, v) == Catch::Approx(expected).epsilon(TOL(1e-12, Precision::EqualityTolerance)));
-	CHECK(DifferentialGeometry::GaussianCurvatureIntrinsic(saddle, u, v) == Catch::Approx(expected).epsilon(TOL(1e-12, Precision::EqualityTolerance)));
-	CHECK_THROWS_AS(AD::MakeADSurface(SphereExpression(1), 1, 0), DomainError);
-}
+
 
 TEST_CASE("AD field coordinate conventions and detailed diagnostics stay consistent", "[ADAdapters][Fields]") {
 	VectorN<Real, 3> x{2, MML::Real(0.8), MML::Real(0.4)};
@@ -514,41 +459,7 @@ TEST_CASE("AD determinant divergence uses metric jets and preserves numerical re
 	CHECK(VectorFieldOperations::DivergenceViaDetDetailed(field, {0, 0}, metric, config).status == AlgorithmStatus::InvalidInput);
 }
 
-TEST_CASE("Geometry AD failures never switch to off-point numerical evaluations", "[ADAdapters][Curves][Surfaces][Metric]") {
-	int realCalls = 0;
-	auto curve = AD::MakeADCurve([&](auto t) {
-		using S = decltype(t);
-		if constexpr (std::is_same_v<S, Real>)
-			++realCalls;
-		else
-			throw DomainError("AD expression failed");
-		return std::array<S, 3>{t, t, t};
-	});
-	CHECK_THROWS_AS(curve.getCurvature(1), DomainError);
-	CHECK(realCalls == 0);
-	auto surface = AD::MakeADSurface([&](auto u, auto v) {
-		using S = decltype(u);
-		if constexpr (std::is_same_v<S, Real>)
-			++realCalls;
-		else
-			throw DomainError("AD expression failed");
-		return std::array<S, 3>{u, v, S(0)};
-	});
-	CHECK_THROWS_AS(surface.GaussianCurvature(1, 1), DomainError);
-	CHECK(realCalls == 0);
-	CHECK_THROWS_AS(DifferentialGeometry::GaussianCurvatureIntrinsic(surface, 1, 1), DomainError);
-	CHECK(realCalls == 0); // Even the induced metric's values require the surface's AD tangents.
-	auto metric = AD::MakeADMetric<2>([&](const auto& x) {
-		using S = std::decay_t<decltype(x[0])>;
-		if constexpr (std::is_same_v<S, Real>)
-			++realCalls;
-		else
-			throw DomainError("AD expression failed");
-		return std::array<std::array<S, 2>, 2>{{{S(1), S(0)}, {S(0), S(1)}}};
-	});
-	CHECK_THROWS_AS(metric.GetRicciScalar({1, 1}), DomainError);
-	CHECK(realCalls == 5); // Four component reads for inversion, then one center jet evaluation; no stencil.
-}
+
 
 TEST_CASE("AD adapters reject wrong output shapes and invalid bounds", "[ADAdapters]") {
 	auto vector = AD::MakeADVectorField<3>([](const auto& x) {
@@ -574,27 +485,7 @@ TEST_CASE("AD adapters reject wrong output shapes and invalid bounds", "[ADAdapt
 	CHECK_THROWS_AS(metric.GetRicciScalar({1, 2}), DomainError);
 }
 
-TEST_CASE("Modified induced-metric subclasses keep numerical connection fallback", "[ADAdapters][Metric]") {
-	auto surface = AD::MakeADSurface(SphereExpression(1));
-	struct ConformalInduced : DifferentialGeometry::InducedMetric2D {
-		using InducedMetric2D::InducedMetric2D;
-		Real center = 0;
-		mutable int offPointCalls = 0;
-		Real component(int i, int j, const VectorN<Real, 2>& pos) const override {
-			if (pos[0] != center) ++offPointCalls;
-			return std::exp(2 * pos[0]) * InducedMetric2D::component(i, j, pos);
-		}
 
-	} modified(surface);
-	VectorN<Real, 2> x{MML::Real(0.8), MML::Real(0.4)};
-	modified.center = x[0];
-	// The conformal factor changes Gamma^0_00 from the sphere's zero to one.
-	CHECK(modified.GetChristoffelSymbolSecondKind(0, 0, 0, x) ==
-		Catch::Approx(1).epsilon(TOL(1e-7, NumericalMetricBudget(x[0]))));
-	CHECK(modified.offPointCalls > 0);
-	const Real expected = 2 * std::exp(-2 * x[0]) * (1 - std::cos(x[0]) / std::sin(x[0]));
-	CHECK(modified.GetRicciScalar(x) == Catch::Approx(expected).epsilon(1e-5).margin(TOL(1e-7, NumericalMetricBudget(x[0]))));
-}
 
 TEST_CASE("Metric connection derivative extension is virtual and propagates errors", "[ADAdapters][Metric]") {
 	struct AnalyticalConnection : MetricTensorField<2> {

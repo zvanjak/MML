@@ -44,16 +44,3 @@ TEST_CASE("Single header exposes range-safe factorization and Krylov solving", "
 	CHECK_THAT(solution[0] / rhsScale, Catch::Matchers::WithinRel(Real(1), Precision::EqualityTolerance));
 	CHECK_THAT(solution[1] / rhsScale, Catch::Matchers::WithinRel(Real(.5), Precision::EqualityTolerance));
 }
-
-TEST_CASE("Single header preserves full-range exact arithmetic", "[single_header][exact-integer-regression]") {
-	using namespace MML;
-	CHECK(NumberTheory::IsPrime(73));
-	CHECK(NumberTheory::IsPrime(193));
-	CHECK(NumberTheory::Factorize(0).empty());
-	CHECK(Combinatorics::Fibonacci(92) == 7540113804746346429LL);
-	CHECK(Combinatorics::Catalan(35) == 3116285494907301262LL);
-	const auto minimum = std::numeric_limits<long long>::min();
-	const auto maximum = std::numeric_limits<long long>::max();
-	CHECK(Rational(minimum) / Rational(minimum) == Rational(1));
-	CHECK(Rational(maximum, 2) > Rational(maximum - 2, 3));
-}

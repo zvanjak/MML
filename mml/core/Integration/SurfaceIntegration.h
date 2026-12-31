@@ -6,17 +6,17 @@
 ///               Flux integrals and scalar surface integration                       ///
 ///                                                                                   ///
 ///  Features:    - Flux integrals ∬_S F·n dS (vector field through surface)         ///
-///               - Parametric surface integration with numerical derivatives         ///
+///               - Adaptive integration over parametric surfaces                    ///
 ///               - Triangle mesh surface integration with adaptive refinement        ///
 ///               - Rectangular mesh surface integration with adaptive refinement     ///
 ///                                                                                   ///
 ///  Usage:                                                                           ///
 ///    // Flux through parametric surface                                             ///
-///    Real flux = SurfaceIntegration::SurfaceIntegralDetailed(field, surface,                ///
+///    Real flux = SurfaceIntegration::SurfaceIntegral(field, surface,                ///
 ///                                                    u1, u2, v1, v2);               ///
 ///                                                                                   ///
 ///    // Flux through closed triangular mesh (e.g., tetrahedron)                     ///
-///    Real flux = SurfaceIntegration::SurfaceIntegralDetailed(field, solidBody);             ///
+///    Real flux = SurfaceIntegration::SurfaceIntegral(field, solidBody);             ///
 ///                                                                                   ///
 ///  Mathematical Background:                                                         ///
 ///    Surface integral:  ∬_S F·dS = ∬_D F(r(u,v))·(∂r/∂u × ∂r/∂v) du dv            ///
@@ -43,10 +43,13 @@
 
 #include <mml/core/Derivation.h>
 #include <mml/core/Integration.h>
+#include <mml/core/Integration/NodeDerivative.h>
 #include <mml/core/Fields/FieldOperations.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <concepts>
 #include <limits>
 #include <numeric>
 
@@ -70,7 +73,7 @@ namespace MML
 	/// - BodyWithRectSurfaces: Closed surfaces made of rectangles
 	///
 	/// @par Integration methods:
-	/// - Midpoint rule for parametric surfaces
+	/// - Adaptive Gauss-Kronrod rule for parametric surfaces, or the midpoint rule on a given grid
 	/// - Adaptive recursive refinement for mesh surfaces
 	///
 	/// @see PathIntegration for line integrals
@@ -85,8 +88,9 @@ namespace MML
 
 		/// @brief Flux integral over a parametric surface
 		/// 
-		/// Computes ∬_S F·dS = ∬_D F(r(u,v))·(∂r/∂u × ∂r/∂v) du dv
-		/// using midpoint rule with numerical derivatives.
+		/// Computes ∬_S F·dS = ∬_D F(r(u,v))·(∂r/∂u × ∂r/∂v) du dv adaptively: the parameter range is divided where
+		/// the Gauss-Kronrod rule shows the largest error. The surface is evaluated only inside the range, and its
+		/// tangents follow from its points.
 		///
 		/// @param vectorField Vector field F: ℝ³ → ℝ³ to integrate
 		/// @param surface Parametric surface r(u,v): D ⊂ ℝ² → ℝ³
@@ -94,16 +98,8 @@ namespace MML
 		/// @param x2 Ending u-parameter value
 		/// @param y1 Starting v-parameter value
 		/// @param y2 Ending v-parameter value
-		/// @param numU Number of subdivisions in u-direction (default: 20)
-		/// @param numV Number of subdivisions in v-direction (default: 20)
-		/// @return Flux of vector field through the surface
-		///
-		/// @par Algorithm:
-		/// 1. Divide parameter domain into numU × numV patches
-		/// 2. For each patch, compute surface normal via cross product:
-		///    n = (∂r/∂u × ∂r/∂v) / |∂r/∂u × ∂r/∂v|
-		/// 3. Evaluate F·n at patch center, multiply by area element
-		/// 4. Sum all contributions
+		/// @param eps Desired precision, relative to the integral of |F| |dS| (default: ParametricFluxTolerance)
+		/// @return Flux of vector field through the surface, in the direction of ∂r/∂u × ∂r/∂v
 		///
 		/// @par Example:
 		/// @code
@@ -115,29 +111,59 @@ namespace MML
 		/// ParametricSurfaceRect<3> sphere([](Real theta, Real phi) {
 		///     return VectorN<3>({sin(theta)*cos(phi), sin(theta)*sin(phi), cos(theta)});
 		/// });
-		/// Real flux = SurfaceIntegration::SurfaceIntegralDetailed(radialField, sphere,
-		///                                                  0, PI, 0, 2*PI, 40, 40);
+		/// Real flux = SurfaceIntegration::SurfaceIntegral(radialField, sphere, 0, PI, 0, 2*PI);
 		/// // By Gauss's theorem: flux = ∭_V ∇·F dV = ∭_V 3 dV = 4π (for unit sphere)
 		/// @endcode
+		template<std::floating_point Tolerance = Real>
+		static IntegrationResult SurfaceIntegralDetailed(const IVectorFunction<3>& vectorField, const IParametricSurfaceRect<3>& surface,
+		                            const Real x1, const Real x2, const Real y1, const Real y2,
+		                            Tolerance eps = Precision::ParametricFluxTolerance)
+		{
+			ValidateRange(surface, x1, x2, y1, y2);
+			ValidateTolerance(static_cast<Real>(eps), "SurfaceIntegral");
+			using Box = Integration::Detail::Box<2>;
+			AlgorithmTimer timer;
+			IntegrationResult result;
+			// A requested accuracy below the rounding errors cannot be met
+			const Real relative = std::max(static_cast<Real>(eps), IntegrationDetail::NodeTangentAccuracy);
+			constexpr int cost = IntegrationDetail::NodeRule::Count * IntegrationDetail::NodeRule::Count;
+			IntegrationDetail::RefineCells(result, std::vector<Box>{Box{{{x1, x2}, {y1, y2}}}},
+				[&](const Box& box) { return EvaluatePatch(vectorField, surface, box, result.function_evaluations); },
+				[](const Box& box, const PatchEstimate& estimate) { return Integration::Detail::SplitBox<2>(box, estimate); },
+				Real(0), relative, Precision::IntegrationMaxDepth, Precision::IntegrationMaxEvaluations, cost);
+			result.algorithm_name = "SurfaceIntegralAdaptive";
+			result.elapsed_time_ms = timer.elapsed_ms();
+			return result;
+		}
+
+		template<std::floating_point Tolerance = Real>
+		static Real SurfaceIntegral(const IVectorFunction<3>& vectorField, const IParametricSurfaceRect<3>& surface,
+		                            const Real x1, const Real x2, const Real y1, const Real y2,
+		                            Tolerance eps = Precision::ParametricFluxTolerance)
+		{
+			return SurfaceIntegralDetailed(vectorField, surface, x1, x2, y1, y2, eps).ValueOrThrow("SurfaceIntegral");
+		}
+
+		/// @brief Flux integral over a parametric surface with the midpoint rule on a fixed grid
+		/// 
+		/// @param numU Number of subdivisions in u-direction
+		/// @param numV Number of subdivisions in v-direction (default: 20)
+		/// @return Flux without an error estimate: the accuracy depends only on the grid
 		///
-		/// @note Uses central differences for derivative computation
-		/// @warning Accuracy depends on numU, numV; increase for complex surfaces
+		/// @par Algorithm:
+		/// 1. Divide parameter domain into numU × numV patches
+		/// 2. For each patch, compute the tangents ∂r/∂u and ∂r/∂v at its center by differences
+		/// 3. Evaluate F·(∂r/∂u × ∂r/∂v) there, multiply by the area of the patch in the parameters
+		/// 4. Sum all contributions
 		static IntegrationResult SurfaceIntegralDetailed(const IVectorFunction<3>& vectorField, const IParametricSurfaceRect<3>& surface, 
 		                            const Real x1, const Real x2, const Real y1, const Real y2, 
-		                            int numU = 20, int numV = 20)
+		                            int numU, int numV = 20)
 		{
-			ValidateBounds(x1, x2, "SurfaceIntegral u");
-			ValidateBounds(y1, y2, "SurfaceIntegral v");
-			if (x2 <= x1 || y2 <= y1)
-				throw ArgumentError("SurfaceIntegral: parameter range must satisfy x1 < x2 and y1 < y2");
+			ValidateRange(surface, x1, x2, y1, y2);
 			if (numU <= 0 || numV <= 0)
 				throw ArgumentError("SurfaceIntegral: numU and numV must be positive");
 			if (numV > std::numeric_limits<int>::max() / numU)
 				throw ResourceLimitError("SurfaceIntegral: midpoint grid exceeds evaluation counter");
-			const Real minU = surface.getMinU(), maxU = surface.getMaxU();
-			const Real minV = surface.getMinW(), maxV = surface.getMaxW();
-			if (!(minU < maxU && minV < maxV) || x1 < minU || x2 > maxU || y1 < minV || y2 > maxV)
-				throw ArgumentError("SurfaceIntegral: requested range must lie inside the declared surface domain");
 
 			AlgorithmTimer timer;
 			const int patches = numU * numV;
@@ -173,7 +199,7 @@ namespace MML
 
 		static Real SurfaceIntegral(const IVectorFunction<3>& vectorField, const IParametricSurfaceRect<3>& surface, 
 		                            const Real x1, const Real x2, const Real y1, const Real y2, 
-		                            int numU = 20, int numV = 20)
+		                            int numU, int numV = 20)
 		{
 			return SurfaceIntegralDetailed(vectorField, surface, x1, x2, y1, y2, numU, numV).ValueOrThrow("SurfaceIntegral");
 		}
@@ -251,6 +277,97 @@ namespace MML
 		}
 
 	private:
+		static void ValidateRange(const IParametricSurfaceRect<3>& surface, Real x1, Real x2, Real y1, Real y2) {
+			ValidateBounds(x1, x2, "SurfaceIntegral u");
+			ValidateBounds(y1, y2, "SurfaceIntegral v");
+			if (x2 <= x1 || y2 <= y1)
+				throw ArgumentError("SurfaceIntegral: parameter range must satisfy x1 < x2 and y1 < y2");
+			const Real minU = surface.getMinU(), maxU = surface.getMaxU();
+			const Real minV = surface.getMinW(), maxV = surface.getMaxW();
+			if (!(minU < maxU && minV < maxV) || x1 < minU || x2 > maxU || y1 < minV || y2 > maxV)
+				throw ArgumentError("SurfaceIntegral: requested range must lie inside the declared surface domain");
+		}
+
+		struct PatchEstimate : public Integration::Detail::BoxEstimate<2> {
+			Real magnitude = 0;		///< Integral of |F| |dS|
+			using Integration::Detail::BoxEstimate<2>::BoxEstimate;
+		};
+
+		/// Tensor product of the G7K15 rule over a part of the parameter range. The tangents are the derivatives of
+		/// the polynomial through the points of the surface at the nodes.
+		static PatchEstimate EvaluatePatch(const IVectorFunction<3>& vectorField, const IParametricSurfaceRect<3>& surface,
+			const Integration::Detail::Box<2>& box, int& evaluations) {
+			const auto& rule = IntegrationDetail::NodeRule::Get();
+			constexpr int n = IntegrationDetail::NodeRule::Count;
+			using Vec = VectorN<Real, 3>;
+			using Row = IntegrationDetail::NodeRule::Row;
+			const Real centerU = std::midpoint(box[0][0], box[0][1]), halfU = IntegrationDetail::HalfWidth(box[0][0], box[0][1]);
+			const Real centerV = std::midpoint(box[1][0], box[1][1]), halfV = IntegrationDetail::HalfWidth(box[1][0], box[1][1]);
+
+			std::array<std::array<Vec, n>, n> points, fields;
+			Real size = 0;
+			for (int i = 0; i < n; ++i)
+				for (int j = 0; j < n; ++j) {
+					points[i][j] = surface(centerU + halfU * rule.nodes[i], centerV + halfV * rule.nodes[j]);
+					RequireFiniteVector(points[i][j], "Surface point");
+					++evaluations;
+					fields[i][j] = vectorField(points[i][j]);
+					size = std::max(size, points[i][j].NormL2());
+				}
+
+			// Relative to the center, so that a surface far from the origin loses no digits
+			const Vec origin = points[n / 2][n / 2];
+			for (auto& row : points)
+				for (auto& point : row) point = point - origin;
+			auto alongU = [&](const Row& weights, int j) {
+				Vec sum{};
+				for (int i = 0; i < n; ++i)
+					if (weights[i] != 0) sum += weights[i] * points[i][j];
+				return sum;
+			};
+			auto alongV = [&](const Row& weights, int i) {
+				Vec sum{};
+				for (int j = 0; j < n; ++j)
+					if (weights[j] != 0) sum += weights[j] * points[i][j];
+				return sum;
+			};
+
+			// A Gauss rule takes the derivative along its axis from its own nodes. Otherwise it would agree with the
+			// Kronrod rule for a constant field even where the points do not show the shape of the surface.
+			Real kronrod = 0, gaussU = 0, gaussV = 0, gauss = 0, sameTangentU = 0, sameTangentV = 0;
+			Real magnitude = 0, rounding = 0;
+			for (int i = 0; i < n; ++i)
+				for (int j = 0; j < n; ++j) {
+					const Real ku = rule.kronrodWeights[i], kv = rule.kronrodWeights[j];
+					const Real gu = rule.gaussWeights[i], gv = rule.gaussWeights[j];
+					const Vec& field = fields[i][j];
+					const Vec du = alongU(rule.fromKronrod[i], j), dv = alongV(rule.fromKronrod[j], i);
+					const Real value = ScaledFlux(field, du, dv);
+					kronrod += ku * kv * value;
+					sameTangentU += gu * kv * value;
+					sameTangentV += ku * gv * value;
+					const Real fieldSize = field.NormL2(), sizeU = du.NormL2(), sizeV = dv.NormL2();
+					magnitude += ku * kv * IntegrationDetail::Product({fieldSize, sizeU, sizeV});
+					rounding += ku * kv * IntegrationDetail::Product({IntegrationDetail::NodeTangentRounding, size, fieldSize, sizeU + sizeV});
+
+					if (gu == 0 && gv == 0) continue;
+					const Vec gaussDu = gu != 0 ? alongU(rule.fromGauss[i], j) : Vec{};
+					const Vec gaussDv = gv != 0 ? alongV(rule.fromGauss[j], i) : Vec{};
+					if (gu != 0) gaussU += gu * kv * ScaledFlux(field, gaussDu, dv);
+					if (gv != 0) gaussV += ku * gv * ScaledFlux(field, du, gaussDv);
+					if (gu != 0 && gv != 0) gauss += gu * gv * ScaledFlux(field, gaussDu, gaussDv);
+				}
+
+			// The error along one axis is what changes if only that axis uses the Gauss rule
+			const Real errorU = std::abs(kronrod - gaussU) + std::abs(kronrod - sameTangentU);
+			const Real errorV = std::abs(kronrod - gaussV) + std::abs(kronrod - sameTangentV);
+			const Real floor = magnitude == 0 ? Real(0) : Precision::IntegrationRoundoffFloorScale * (magnitude + rounding);
+			PatchEstimate estimate(kronrod, std::max({errorU + errorV, std::abs(kronrod - gauss), floor}), floor);
+			estimate.axis_errors = {errorU, errorV};
+			estimate.magnitude = magnitude;
+			return estimate;
+		}
+
 		static void RequireFiniteVector(const VectorN<Real, 3>& value, const char* context) {
 			for (int i = 0; i < 3; ++i)
 				IntegrationDetail::RequireFinite(value[i], context);
@@ -420,15 +537,17 @@ namespace MML
 			auto evaluate = [&](const Surface& surface) {
 				const Real coarse = CalcSurfaceContrib(field, surface, &result.function_evaluations);
 				IntegrationDetail::Sum fine;
-				for (const auto& child : SplitSurface(surface))
-					fine.Add(CalcSurfaceContrib(field, child, &result.function_evaluations));
-				IntegrationResult estimate(fine.Value(), std::abs(fine.Value() - coarse), 1, false);
-				estimate.status = AlgorithmStatus::Completed;
-				return estimate;
+				Real floor = 0;
+				for (const auto& child : SplitSurface(surface)) {
+					const Real contribution = CalcSurfaceContrib(field, child, &result.function_evaluations);
+					fine.Add(contribution);
+					floor += Precision::IntegrationRoundoffFloorScale * std::abs(contribution);
+				}
+				return IntegrationDetail::CellEstimate<Real>(fine.Value(), std::abs(fine.Value() - coarse), floor);
 			};
-			auto split = [](const Surface& surface) { return SplitSurface(surface); };
+			auto split = [](const Surface& surface, const auto&) { return SplitSurface(surface); };
 			IntegrationDetail::RefineCells(result, surfaces, evaluate, split, tolerance, 0, maxDepth,
-				std::numeric_limits<int>::max(), 5);
+				Precision::IntegrationMaxEvaluations, 5);
 			if (result.function_evaluations > 0) ++result.iterations;
 			result.elapsed_time_ms = timer.elapsed_ms();
 			return result;

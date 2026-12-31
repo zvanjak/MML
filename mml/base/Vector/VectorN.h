@@ -297,8 +297,9 @@ namespace MML
 		/// @param b Scalar multiplier
 		VectorN& operator*=(const Type& b)
 		{
+			const Type factor = b; // may refer to an element of this object
 			for (int i = 0; i < N; i++)
-				_val[i] *= b;
+				_val[i] *= factor;
 			return *this;
 		}
 		/// @brief Scalar division (vector / scalar).
@@ -314,8 +315,9 @@ namespace MML
 		/// @param b Scalar divisor
 		VectorN& operator/=(const Type& b)
 		{
+			const Type factor = b; // may refer to an element of this object
 			for (int i = 0; i < N; i++)
-				_val[i] /= b;
+				_val[i] /= factor;
 			return *this;
 		}
 		

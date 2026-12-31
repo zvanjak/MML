@@ -168,9 +168,13 @@ namespace MML::Tests::Core::MathematicalIdentityTests {
 				Real laplacianTolerance = Precision::CoarseTolerance;
 				if constexpr (std::is_same_v<Real, float>) {
 					const Real gradientScale = std::max(physicalGradient(point).NormL2(), coordinateGradient(point).NormL2());
-					gradientTolerance = std::max(gradientTolerance, 3 * Precision::Eps * gradientScale);
-					// Second/composed derivatives amplify sample roundoff by epsilon / h^2.
-					laplacianTolerance += 3 * std::abs(scalar(point)) * Precision::Eps /
+					// The two gradients may choose different steps, so sample roundoff is divided by a step of about 0.1.
+					gradientTolerance = std::max(gradientTolerance,
+						3 * Precision::Eps * std::max(gradientScale, 10 * std::abs(scalar(point))));
+					// Second/composed derivatives amplify sample roundoff by epsilon / h^2. The step is found separately
+					// for every inner derivative, so h is about 0.02 in the worst case: 2,000 points near these two gave
+					// errors up to 6e-3, depending on the rounding of sin and cos in the runtime library.
+					laplacianTolerance += 30 * std::abs(scalar(point)) * Precision::Eps /
 						(Precision::SixthRootEps * Precision::SixthRootEps);
 				}
 				REQUIRE(convertedPhysical(point).IsEqualTo(physicalGradient(point), gradientTolerance));

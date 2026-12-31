@@ -81,7 +81,7 @@ namespace MML
 			if (largest > std::sqrt(std::numeric_limits<Real>::max()) ||
 					(largest > 0 && largest < std::sqrt(std::numeric_limits<Real>::min()))) { // tol-ok: IEEE underflow bound for exponent equilibration, not a numerical tolerance.
 				int exponent;
-				std::frexp(largest, &exponent);
+				static_cast<void>(std::frexp(largest, &exponent));
 				scale = std::scalbn(Real(1), exponent - 1);
 				// Prefer guarded unscaled elimination to destroying a nonzero input.
 				if (scale > 1 && smallest / scale == Real(0))
@@ -182,18 +182,16 @@ namespace MML
 				throw MatrixDimensionError("GaussJordanSolver::SolveInPlace - A rows must match B rows", a.rows(), a.cols(), b.rows(), b.cols());
 			std::vector<int> indxc(n), indxr(n), ipiv(n);
 
-			// Compute infinity norm for norm-scaled singularity threshold
-			Real norm_a = 0.0;
+			// A pivot is compared with its own row, so equations in different units are not singular
+			std::vector<Real> rowScales(n);
 			for (int ii = 0; ii < n; ii++)
 				for (int jj = 0; jj < n; jj++) {
 					LinearSolverDetail::RequireFinite(a[ii][jj]);
-					if (Abs(a[ii][jj]) > norm_a)
-						norm_a = Abs(a[ii][jj]);
+					rowScales[ii] = std::max(rowScales[ii], static_cast<Real>(Abs(a[ii][jj])));
 				}
 			for (int ii = 0; ii < n; ++ii)
 				for (int jj = 0; jj < m; ++jj)
 					LinearSolverDetail::RequireFinite(b[ii][jj]);
-			Real singularity_threshold = std::numeric_limits<Real>::epsilon() * norm_a * n;
 
 			for (j = 0; j < n; j++) ipiv[j] = 0;
 			for (i = 0; i < n; i++) {
@@ -216,12 +214,13 @@ namespace MML
 				if (irow != icol) {
 					for (l = 0; l < n; l++) std::swap(a[irow][l], a[icol][l]);
 					for (l = 0; l < m; l++) std::swap(b[irow][l], b[icol][l]);
+					std::swap(rowScales[irow], rowScales[icol]);
 				}
 				indxr[i] = irow;
 				indxc[i] = icol;
 
 				LinearSolverDetail::RequireFinite(a[icol][icol]);
-				if (Abs(a[icol][icol]) <= singularity_threshold)
+				if (Abs(a[icol][icol]) <= std::numeric_limits<Real>::epsilon() * rowScales[icol] * n)
 					throw SingularMatrixError("GaussJordanSolver::SolveInPlace - Singular Matrix", Abs(a[icol][icol]));
 
 				pivinv = Real{ 1.0 } / a[icol][icol];
@@ -602,7 +601,6 @@ namespace MML
 			Real big, temp;
 			Type temp2;
 			std::vector<Real> rowScales(_n);
-			Real norm_a = 0.0;
 			_d = 1.0;
 			for (i = 0; i < _n; i++) {
 				big = 0.0;
@@ -611,10 +609,8 @@ namespace MML
 				if (big == 0.0)
 					throw SingularMatrixError("LUSolverInPlace::ctor - Singular Matrix (zero row)");
 
-				if (big > norm_a) norm_a = big;
 				rowScales[i] = big;
 			}
-			Real singularity_threshold = std::numeric_limits<Real>::epsilon() * norm_a * _n;
 			for (k = 0; k < _n; k++) {
 				big = 0.0;
 				imax = k;
@@ -635,7 +631,7 @@ namespace MML
 					std::swap(rowScales[imax], rowScales[k]);
 				}
 				_indx[k] = imax;
-				if (Abs(_lu[k][k]) <= singularity_threshold)
+				if (Abs(_lu[k][k]) <= std::numeric_limits<Real>::epsilon() * rowScales[k] * _n)
 					throw SingularMatrixError("LUSolverInPlace::ctor - Singular Matrix", Abs(_lu[k][k]));
 
 				for (i = k + 1; i < _n; i++) {
@@ -785,9 +781,9 @@ namespace MML
 		{
 			int mm = _m1 + _m2 + 1;
 			
-			// Copy band diagonal matrix to working storage and compute matrix norm
+			// Copy band diagonal matrix to working storage and compute row norms
 			// _au stores the upper triangle with potential fill-in from pivoting
-			Real norm_a = 0.0;
+			std::vector<Real> rowScales(_n);
 			for (int i = 0; i < _n; i++)
 			{
 				Real row_sum = 0.0;
@@ -801,24 +797,23 @@ namespace MML
 					} else
 						_au[i][j] = 0.0;
 				}
-				if (row_sum > norm_a) norm_a = row_sum;
+				rowScales[i] = row_sum;
 			}
-			Real singularity_threshold = std::numeric_limits<Real>::epsilon() * norm_a * _n;
 			
 			_d = 1.0;
-			int l = _m1;
+			int l = std::min(_m1, _n);
 			
 			// Rearrange the storage for the initial rows
-			for (int i = 0; i < _m1; i++)
+			for (int i = 0; i < l; i++)
 			{
-				for (int j = _m1 - i; j < mm; j++)
-					_au[i][j - l] = _au[i][j];
-				l--;
-				for (int j = mm - l - 1; j < mm; j++)
+				const int shift = _m1 - i;
+				for (int j = shift; j < mm; j++)
+					_au[i][j - shift] = _au[i][j];
+				for (int j = mm - shift; j < mm; j++)
 					_au[i][j] = 0.0;
 			}
 			
-			l = _m1;
+			l = std::min(_m1, _n);
 			
 			// LU decomposition with partial pivoting
 			for (int k = 0; k < _n; k++)
@@ -840,7 +835,7 @@ namespace MML
 				_indx[k] = i + 1;  // Store 1-based index for compatibility
 				
 				LinearSolverDetail::RequireFinite(dum);
-				if (Abs(dum) <= singularity_threshold)
+				if (Abs(dum) <= std::numeric_limits<Real>::epsilon() * rowScales[i] * _n)
 					throw SingularMatrixError("BandDiagonalSolver::ctor - Singular Matrix", Abs(dum));
 				
 				// Interchange rows if necessary
@@ -849,6 +844,7 @@ namespace MML
 					_d = -_d;
 					for (int j = 0; j < mm; j++)
 						std::swap(_au[k][j], _au[i][j]);
+					std::swap(rowScales[k], rowScales[i]);
 				}
 				
 				// Compute multipliers and eliminate
@@ -878,7 +874,7 @@ namespace MML
 				throw VectorDimensionError("BandDiagonalSolver::Solve - b and x must match system size", b.size(), _n);
 
 			int mm = _m1 + _m2 + 1;
-			int l = _m1;
+			int l = std::min(_m1, _n);
 			
 			// Copy b to x
 			for (int i = 0; i < _n; i++)
@@ -1061,7 +1057,6 @@ namespace MML
 						throw DomainError("CholeskySolver::ctor - matrix must be Hermitian");
 			}
 
-			const Magnitude pivotTolerance = PrecisionValues<Magnitude>::Eps * scale * n;
 			for (int row = 0; row < n; ++row) {
 				for (int col = 0; col <= row; ++col) {
 					Type sum = (a[row][col] + Conjugate(a[col][row])) / Type{2};
@@ -1070,6 +1065,8 @@ namespace MML
 					LinearSolverDetail::RequireFinite(sum);
 
 					if (row == col) {
+						// Relative to its own diagonal entry: positive definiteness does not depend on units
+						const Magnitude pivotTolerance = PrecisionValues<Magnitude>::Eps * std::abs(a[row][row]) * n;
 						const Magnitude pivot = RealPart(sum);
 						if (ImaginaryMagnitude(sum) > pivotTolerance || pivot <= pivotTolerance)
 							throw SingularMatrixError("CholeskySolver: Matrix is not positive definite");

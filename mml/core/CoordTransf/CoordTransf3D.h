@@ -564,7 +564,8 @@ namespace MML
 
 			// Check for non-degeneracy
 			Real V = ScalarProduct(_base[0], VectorProduct(_base[1], _base[2]));
-			if (std::abs(V) < PrecisionValues<Real>::LinearDependenceTolerance)
+			// Relative to the edge lengths, so that the unit of length does not matter
+			if (!(std::abs(V) > PrecisionValues<Real>::LinearDependenceTolerance * _base[0].NormL2() * _base[1].NormL2() * _base[2].NormL2()))
 				throw SingularMatrixError("Oblique base vectors are linearly dependent!", V);
 
 		// Compute dual basis
@@ -682,8 +683,7 @@ namespace MML
 		void initializeMatrices()
 		{
 			// Ensure quaternion is normalized for proper rotation
-			if (!_quat.IsUnit(PrecisionValues<Real>::DefaultTolerance))
-				_quat.Normalize();
+			_quat.Normalize();
 
 			// Convert quaternion to rotation matrix
 			_transf = _quat.ToRotationMatrix();

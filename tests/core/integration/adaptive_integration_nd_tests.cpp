@@ -125,18 +125,17 @@ TEST_CASE("IntegrateAdaptive2D - Gaussian peak (adaptive advantage)", "[adaptive
     INFO("Max depth: " << result.max_depth_reached);
 }
 
-TEST_CASE("IntegrateAdaptive2D - empty domain returns zero", "[adaptive][integration][2d]")
+TEST_CASE("IntegrateAdaptive2D - empty domain returns zero, reversed bounds change the sign", "[adaptive][integration][2d]")
 {
     auto f = [](Real x, Real y) { return x * y; };
     
-    // Invalid domain
-    auto result1 = IntegrateAdaptive2DDetailed(f, 1.0, 0.0, 0.0, 1.0, TOL(1e-10, 1e-5));
-    REQUIRE(result1.value == 0.0);
-    REQUIRE(result1.converged);
+    auto empty = IntegrateAdaptive2DDetailed(f, 0.5, 0.5, 0.0, 1.0, TOL(1e-10, 1e-5));
+    REQUIRE(empty.value == 0.0);
+    REQUIRE(empty.converged);
     
-    auto result2 = IntegrateAdaptive2DDetailed(f, 0.0, 1.0, 1.0, 0.0, TOL(1e-10, 1e-5));
-    REQUIRE(result2.value == 0.0);
-    REQUIRE(result2.converged);
+    auto reversed = IntegrateAdaptive2DDetailed(f, 1.0, 0.0, 0.0, 1.0, TOL(1e-10, 1e-5));
+    REQUIRE_THAT(reversed.value, WithinAbs(static_cast<MML::Real>(-0.25), TOL(1e-10, 1e-5)));
+    REQUIRE(reversed.converged);
 }
 
 TEST_CASE("IntegrateAdaptive2D - config-based API", "[adaptive][integration][2d]")
@@ -320,22 +319,17 @@ TEST_CASE("IntegrateAdaptive3D - Gaussian peak (adaptive advantage)", "[adaptive
     INFO("Max depth: " << result.max_depth_reached);
 }
 
-TEST_CASE("IntegrateAdaptive3D - empty domain returns zero", "[adaptive][integration][3d]")
+TEST_CASE("IntegrateAdaptive3D - empty domain returns zero, reversed bounds change the sign", "[adaptive][integration][3d]")
 {
     auto f = [](Real x, Real y, Real z) { return x * y * z; };
     
-    // Invalid domains
-    auto result1 = IntegrateAdaptive3DDetailed(f, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, TOL(1e-10, 1e-5));
-    REQUIRE(result1.value == 0.0);
-    REQUIRE(result1.converged);
+    auto empty = IntegrateAdaptive3DDetailed(f, 0.5, 0.5, 0.0, 1.0, 0.0, 1.0, TOL(1e-10, 1e-5));
+    REQUIRE(empty.value == 0.0);
+    REQUIRE(empty.converged);
     
-    auto result2 = IntegrateAdaptive3DDetailed(f, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, TOL(1e-10, 1e-5));
-    REQUIRE(result2.value == 0.0);
-    REQUIRE(result2.converged);
-    
-    auto result3 = IntegrateAdaptive3DDetailed(f, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, TOL(1e-10, 1e-5));
-    REQUIRE(result3.value == 0.0);
-    REQUIRE(result3.converged);
+    auto reversed = IntegrateAdaptive3DDetailed(f, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, TOL(1e-10, 1e-5));
+    REQUIRE_THAT(reversed.value, WithinAbs(static_cast<MML::Real>(-0.125), TOL(1e-10, 1e-5)));
+    REQUIRE(reversed.converged);
 }
 
 TEST_CASE("IntegrateAdaptive3D - config-based API", "[adaptive][integration][3d]")

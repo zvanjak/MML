@@ -28,6 +28,37 @@ namespace MML {
 					throw GeometryError(std::string(context) + " - finite coordinates required");
 		}
 
+		/// Compares two lengths of a shape. The tolerance is relative to the size of the shape, so that the
+		/// answer does not depend on the unit of length.
+		inline bool GeometryLengthsEqual(Real first, Real second, Real size, Real tolerance) {
+			return std::abs(first - second) <= tolerance * std::abs(size);
+		}
+		/// Tests whether a triangle with these sides has a right angle, with a relative tolerance.
+		inline bool GeometryHasRightAngle(Real a, Real b, Real c, Real tolerance) {
+			const Real longest = std::max({a, b, c});
+			if (!(longest > 0)) return false;
+			a /= longest; b /= longest; c /= longest;
+			return std::abs(a * a + b * b - c * c) <= tolerance || std::abs(a * a + c * c - b * b) <= tolerance
+				|| std::abs(b * b + c * c - a * a) <= tolerance;
+		}
+		/// Area of a triangle from its sides. Kahan's order of operations keeps thin triangles accurate.
+		/// NaN if the sides violate the triangle inequality.
+		inline Real GeometryTriangleArea(Real a, Real b, Real c) {
+			if (a < b) std::swap(a, b);
+			if (b < c) std::swap(b, c);
+			if (a < b) std::swap(a, b);
+			Real slack = c - (a - b);
+			if (slack < 0 && slack >= -Precision::RoundoffZeroThreshold * a) slack = 0;		// a flat triangle
+			return std::sqrt((a + (b + c)) * slack * (c + (a - b)) * (a + (b - c))) / 4;
+		}
+		/// Angle between the sides a and b, opposite to c (Kahan).
+		inline Real GeometryTriangleAngle(Real a, Real b, Real c) {
+			if (a < b) std::swap(a, b);
+			const Real difference = b >= c ? c - (a - b) : b - (a - c);
+			const Real numerator = ((a - b) + c) * difference;
+			const Real denominator = (a + (b + c)) * ((a - c) + b);
+			return 2 * std::atan2(std::sqrt(std::max(Real(0), numerator)), std::sqrt(std::max(Real(0), denominator)));
+		}
 		inline Real CheckedGeometryDistance(Real distance, const char* context, bool nonzero = false) {
 			if (!std::isfinite(distance) || (distance == 0 && nonzero))
 				throw GeometryError(std::string(context) + " - distance is not representable");

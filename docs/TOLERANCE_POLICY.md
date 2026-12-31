@@ -55,6 +55,8 @@ use `Precision::GeometryEpsilon` directly, with no compatibility alias.
 | `FourthRootEps` | 1.2e-4 | ε^¼ — 2nd-order second-derivative step |
 | `FifthRootEps` | 7.4e-4 | ε^⅕ — 4th-order central-difference step (`CalcJacobian`) |
 | `RoundoffZeroThreshold` | 100·ε ≈ 2.2e-14 | zero up to the roundoff of O(100) flops at unit scale: a norm before normalizing, integer-valuedness of a Real, trailing polynomial coefficients |
+| `FewRoundingErrors` | 4·ε ≈ 8.9e-16 | relative error of a handful of operations: the tightest residual, deflation or membership test that can be met |
+| `EigenvalueRoundoff` | 10·ε ≈ 2.2e-15 | eigenvalue parts and off-diagonal differences below this fraction of the largest entry are rounding errors |
 | `DivisionSafetyThreshold` | 1e-30 | the only "tiny" constant: denominators below it are unsafe |
 | `UnboundedIntervalSamplingLimit` | 1e10 | finite stand-in for ±∞ when an unbounded interval must be sampled |
 

@@ -352,7 +352,10 @@ namespace MML::AD {
 			tW = Partial(u, w, 1);
 		}
 		VectorN<Real, 3> Normal(Real u, Real w) const override {
-			const Vec3Cart cross = VectorProduct(Vec3Cart(Partial(u, w, 0)), Vec3Cart(Partial(u, w, 1)));
+			// Unit tangents first: the parameters and the surface can have any unit
+			const Vec3Cart tangentU = Partial(u, w, 0), tangentW = Partial(u, w, 1);
+			const Real normU = GeometryDetail::Norm(tangentU), normW = GeometryDetail::Norm(tangentW);
+			const Vec3Cart cross = normU > 0 && normW > 0 ? VectorProduct(tangentU / normU, tangentW / normW) : Vec3Cart{};
 			const Real norm = cross.NormL2();
 			if (!std::isfinite(norm) || norm <= Precision::NumericalZeroThreshold)
 				throw DomainError("AD surface normal is undefined at a degenerate parameterization");

@@ -159,8 +159,8 @@ fixtures; they do not depend on a working-directory `sample_data.csv`.
 `ColumnType` includes `REAL`, `INT`, `BOOL`, `STRING`, `DATE`, `TIME`, `DATETIME`
 and `MISSING`. Check the tag before reading typed storage. `GetRealColumn`
 accepts only `REAL`/`INT`; `GetReal` converts `REAL`/`INT`/`BOOL` cells and returns
-NaN for missing values or other types. `GetAsString` is display formatting, not
-lossless numeric persistence.
+NaN for missing values or other types. `GetAsString` writes numbers
+with enough digits to read them back exactly.
 
 ```cpp
 std::string csv = "x,y,label\n1.0,2.0,A\n2.0,4.0,B\n3.0,6.0,C\n4.0,8.0,D\n5.0,10.0,E\n";

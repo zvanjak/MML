@@ -187,7 +187,10 @@ namespace MML
 				throw VectorAccessBoundsError("Vector::erase - range out of bounds", start, static_cast<int>(_elems.size()));
 			_elems.erase(_elems.begin() + start, _elems.begin() + end);
 		}
-		void eraseValue(const Type& val) { _elems.erase(std::remove(_elems.begin(), _elems.end(), val), _elems.end()); }
+		void eraseValue(const Type& val) {
+			const Type wanted = val; // may refer to an element, which std::remove moves
+			_elems.erase(std::remove(_elems.begin(), _elems.end(), wanted), _elems.end());
+		}
 		[[deprecated("use eraseValue(value)")]]
 		void erase(const Type& val) requires (!std::is_same_v<Type, int>) { eraseValue(val); }
 
@@ -205,10 +208,12 @@ namespace MML
 		{ 
 			if (newLen < 0)
 				throw std::length_error("Vector::resize - negative size");
-			if constexpr (MMLArithmetic<Type>)
-				_elems.resize(newLen, Type{0});
-			else
-				_elems.resize(newLen);
+			// Growing the storage first (geometrically, as std::vector does) keeps GCC 15 from
+			// reporting a false array-bounds error for short vectors.
+			const std::size_t count = static_cast<std::size_t>(newLen);
+			if (count > _elems.capacity())
+				_elems.reserve(std::max(count, 2 * _elems.size()));
+			_elems.resize(count);
 		}
 
 		template<std::unsigned_integral Size>

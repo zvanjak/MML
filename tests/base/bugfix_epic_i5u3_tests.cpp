@@ -42,7 +42,6 @@
 #include <mml/algorithms/ODESolvers/ODESteppers.h>
 #include <mml/algorithms/Fourier/Fourier.h>
 #include <mml/algorithms/RootFinding/RootFindingBracketing.h>
-#include <mml/algorithms/Optimization/LP/LPSolvers.h>
 #include <mml/algorithms/DAESolvers.h>
 #include <mml/algorithms/ODESolvers/ODESolverStiff.h>
 #include <mml/systems/DynamicalSystem.h>
@@ -900,19 +899,6 @@ TEST_CASE("Contract_i5u3.2.3 - LUSolver::Solve throws on dimension mismatch", "[
 	REQUIRE_NOTHROW(solver.Solve(b, x));
 	REQUIRE(x[0] == Catch::Approx(1.0));
 	REQUIRE(x[1] == Catch::Approx(1.0));
-}
-
-TEST_CASE("Contract_i5u3.2.3 - LP Steepest pivot rule throws NotImplementedError", "[bugfix][i5u3][contract]")
-{
-	Optimization::LinearProgram lp;
-	lp.SetObjective(Vector<Real>({ 1.0, 1.0 }), Optimization::LPObjective::Maximize);
-	lp.AddConstraint(Vector<Real>({ 1.0, 1.0 }), Optimization::LPConstraintType::LessEqual, 4.0);
-
-	Optimization::LPConfig config;
-	config.pivotRule = Optimization::LPPivotRule::Steepest;
-
-	Optimization::SimplexSolver solver(config);
-	REQUIRE_THROWS_AS(solver.Solve(lp), NotImplementedError);   // previously silently fell back to Dantzig
 }
 
 TEST_CASE("Contract_i5u3.2.3 - root finding verbose output goes to config stream", "[bugfix][i5u3][contract]")

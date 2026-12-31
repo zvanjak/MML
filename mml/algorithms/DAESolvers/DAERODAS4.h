@@ -115,8 +115,9 @@ namespace MML {
 
 		while (direction * (t_end - t) > 0 && result.accepted_steps + result.rejected_steps < config.max_steps) {
 			if (!PrepareDAETrajectoryPoint(result, result.accepted_steps + 1)) break;
-			h = direction * std::min(std::abs(h), std::abs(t_end - t));
-			const Real nextTime = t + h;
+			const DAETimeStep timeStep = LimitDAETimeStep(t, t_end, h, result.accepted_steps);
+			h = timeStep.h;
+			const Real nextTime = timeStep.nextTime;
 			if (!ValidateDAETimeStep(t, nextTime, result, "RODAS4"))
 				break;
 

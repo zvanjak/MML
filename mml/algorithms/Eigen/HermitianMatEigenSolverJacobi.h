@@ -50,7 +50,7 @@ namespace MML {
 				throw MatrixDimensionError("HermitianMatEigenSolverJacobi::Solve - matrix must be square", A.rows(), A.cols(), A.rows(), A.rows());
 
 			const int n = A.rows();
-			const Real hermitianTolerance = PrecisionValues<Real>::EigenSolverZeroThreshold;
+			const Real hermitianTolerance = detail::SelfAdjointnessTolerance(A);
 			for (int i = 0; i < n; i++) {
 				if (std::abs(A[i][i].imag()) > hermitianTolerance)
 					throw MatrixDimensionError("HermitianMatEigenSolverJacobi::Solve - matrix diagonal must be real", n, n, -1, -1);
@@ -82,8 +82,8 @@ namespace MML {
 			// Overflow guard: work on D/scale (exact power-of-two scaling). The skip threshold is
 			// capped by the scaled tolerance so skipped entries stay within tolerance.
 			const Real scale = detail::SelfAdjointScale(maxAbs);
-			const Real tolScaled = tol / scale;
-			const Real zeroThresholdScaled = std::min(PrecisionValues<Real>::EigenSolverZeroThreshold, tolScaled);
+			const Real tolScaled = detail::SelfAdjointTolerance(tol, maxAbs) / scale;
+			const Real zeroThresholdScaled = std::min(PrecisionValues<Real>::EigenSolverZeroThreshold, tolScaled / n);
 			if (scale != 1)
 				for (int i = 0; i < n; i++)
 					for (int j = 0; j < n; j++)

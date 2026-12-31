@@ -1,7 +1,7 @@
 # Metric Tensor
 
 **Location**: `mml/core/MetricTensor.h`  
-**Geodesics**: `mml/algorithms/Geodesic.h`
+**Geodesics**: optional `MML_Ext`, `mml_ext/algorithms/Geodesic.h`
 **Dependencies**: Derivation, CoordTransf, Tensor, Function
 
 ---
@@ -18,8 +18,8 @@ The metric tensor framework provides tools for working with distances, angles, a
 - **Riemann Curvature Tensor**: $R^\rho{}_{\sigma\mu\nu}$ from Christoffel symbols and their derivatives
 - **Ricci Tensor and Scalar**: $R_{\mu\nu}$ and $R$ from Riemann contraction
 - **Einstein Tensor**: $G_{\mu\nu}$ for general-relativity field equations
-- **Geodesic Equation Integration**: First-order ODE adapter and fixed-step integration helpers
-- **Parallel Transport**: First-order ODE adapter for transporting contravariant vectors along curves
+- **Optional Geodesic Equation Integration (`MML_Ext`)**: First-order ODE adapter and fixed-step integration helpers
+- **Optional Parallel Transport (`MML_Ext`)**: First-order ODE adapter for transporting contravariant vectors along curves
 - **Covariant Derivatives**: For vectors (contravariant and covariant components)
 - **Geometric Calculations**: Arc length, geodesics, curvature tensors
 - **General Relativity**: Minkowski metric for special relativity
@@ -53,11 +53,11 @@ The metric tensor framework provides tools for working with distances, angles, a
 `GetCovariantMetric` and `GetContravariantMetric` instead return the variance
 named by the accessor: inverse storage is inverted when requesting covariant
 components, and returned directly when requesting contravariant components.
-Consequently, `MetricAt` also samples inverse-stored fields correctly.
+The optional extension `MetricAt` also samples inverse-stored fields correctly.
 The base accessors reject mixed storage, nonfinite data, and nonsymmetric
 components using a matrix-scale-relative symmetry check. They do not impose
 positive definiteness: valid Lorentzian metrics remain supported.
-Direct typed `Metric` construction uses the same finite/symmetry guard.
+Optional extension typed `Metric` construction uses the same finite/symmetry guard.
 Connection/curvature differentiation and determinant divergence still require
 covariant storage; these are not inverse-storage connection adapters.
 
@@ -304,38 +304,13 @@ The curvature tests cover three reference geometries:
 
 ### Geodesic Equation
 
-`Geodesic.h` exposes the geodesic equation as a standard MML `IODESystem` with state layout:
-
-```
-(q^0, ..., q^(N-1), v^0, ..., v^(N-1))
-```
-
-where `v^i = dq^i/dlambda`. The right-hand side is:
-
-```
-dq^i/dlambda = v^i
-dv^i/dlambda = -Gamma^i_jk(q) v^j v^k
-```
-
-Use `GeodesicEquationSystem<N>` when you want to pass the system to an existing MML ODE solver, or `IntegrateGeodesicFixedStep` for a convenience wrapper around `ODESystemFixedStepSolver`. Helper functions `MakeGeodesicState`, `GeodesicPositionFromState`, and `GeodesicVelocityFromState` convert between fixed-size geometric vectors and the dynamic ODE state vector.
+This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Geodesic.md`.
+Run either package docs app with `--geometry`.
 
 ### Parallel Transport
 
-`ParallelTransportEquationSystem<N>` transports a contravariant vector along an `IParametricCurve<N>` using the connection from a metric tensor. The state layout is:
-
-```
-(V^0, ..., V^(N-1))
-```
-
-The right-hand side is:
-
-```
-dV^i/dlambda = -Gamma^i_jk(q(lambda)) qdot^j(lambda) V^k
-```
-
-The curve tangent `qdot(lambda)` is computed numerically with `Derivation::NDer4`. Use `IntegrateParallelTransportFixedStep` for a convenience wrapper around `ODESystemFixedStepSolver`, and `ParallelTransportVectorFromState` to unpack the final vector.
-
----
+This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Geodesic.md`.
+Run either package docs app with `--geometry`.
 
 ## Core Classes
 
@@ -401,62 +376,8 @@ public:
 
 ### Geodesic helpers
 
-```cpp
-#include <mml/algorithms/Geodesic.h>
-
-template<int N>
-class GeodesicEquationSystem : public IODESystem;
-
-template<int N>
-Vector<Real> MakeGeodesicState(const VectorN<Real, N>& position,
-                               const VectorN<Real, N>& velocity);
-
-template<int N>
-VectorN<Real, N> GeodesicPositionFromState(const Vector<Real>& state);
-
-template<int N>
-VectorN<Real, N> GeodesicVelocityFromState(const Vector<Real>& state);
-
-template<int N>
-ODESystemSolution IntegrateGeodesicFixedStep(
-    const MetricTensorField<N>& metric,
-    const VectorN<Real, N>& initialPosition,
-    const VectorN<Real, N>& initialVelocity,
-    Real lambdaStart,
-    Real lambdaEnd,
-    int numSteps,
-    const IODESystemStepCalculator& stepCalculator = StepCalculators::RK4_Basic);
-
-template<int N>
-class ParallelTransportEquationSystem : public IODESystem;
-
-template<int N>
-Vector<Real> MakeParallelTransportState(const VectorN<Real, N>& vector);
-
-template<int N>
-VectorN<Real, N> ParallelTransportVectorFromState(const Vector<Real>& state);
-
-template<int N>
-ODESystemSolution IntegrateParallelTransportFixedStep(
-    const MetricTensorField<N>& metric,
-    const IParametricCurve<N>& curve,
-    const VectorN<Real, N>& initialVector,
-    Real lambdaStart,
-    Real lambdaEnd,
-    int numSteps,
-    const IODESystemStepCalculator& stepCalculator = StepCalculators::RK4_Basic,
-    Real curveDerivativeStep = PrecisionValues<Real>::DerivativeStepSize);
-```
-
-**Purpose**: Abstract base providing all metric tensor operations. Derived classes only need to implement `component(i,j,pos)`.
-
-**Key Design**:
-- Covariant metric g_ij computed directly from `component()`
-- Contravariant metric g^ij computed by matrix inversion
-- Virtual Christoffel dispatch: analytical built-ins, fourth-order numerical fallback for user metrics
-- Covariant derivatives use Christoffel symbols for proper tensor transformation
-
----
+This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Geodesic.md`.
+Run either package docs app with `--geometry`.
 
 ## Predefined Metric Tensors
 

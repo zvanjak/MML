@@ -55,7 +55,9 @@ namespace MML {
 		/// Maximum Newton iterations per step (default: 20)
 		int max_newton_iter = 20;
 
-		/// Newton convergence tolerance (precision-aware default)
+		/// Newton convergence tolerance: relative to the size of the differential states, absolute for
+		/// the residual of the constraints (precision-aware default). The constraints are iterated down to
+		/// constraint_tol when that is smaller, because a step is accepted only within constraint_tol.
 		Real newton_tol = PrecisionValues<Real>::NewtonTolerance;
 
 		/// Tolerance for constraint satisfaction g(t,x,y) ≈ 0 (precision-aware default)
@@ -160,6 +162,27 @@ namespace MML {
 			static_cast<MML::Real>(10.0) * std::numeric_limits<Real>::epsilon() * std::max(static_cast<MML::Real>(1.0), std::abs(tEnd)));
 	}
 
+	/// A time step that does not pass the end of the integration.
+	struct DAETimeStep {
+		Real h;			///< Signed step size
+		Real nextTime;	///< Exactly tEnd for the last step
+		bool clipped;	///< Shorter than requested, by more than rounding
+	};
+
+	/// Limits a requested signed step to the end of the integration. Rounding errors in t, which grow with
+	/// the number of steps, are absorbed by the last step: they would otherwise become a step of their own,
+	/// with two saved times that differ by 1e-16, on which a spline through the solution breaks down.
+	/// Genuine short intervals remain steps.
+	inline DAETimeStep LimitDAETimeStep(Real t, Real tEnd, Real h, int acceptedSteps) {
+		const Real remaining = tEnd - t;
+		const Real rounding = std::max(std::abs(h) * Precision::MinimumStepRatio,
+			std::min(std::abs(h) * Precision::DAEMaxAbsorbedStepRatio, (acceptedSteps + Real(1)) *
+				std::numeric_limits<Real>::epsilon() * std::max(std::abs(t), std::abs(tEnd))));
+		if (std::abs(remaining) <= std::abs(h) + rounding)
+			return {remaining, tEnd, std::abs(h) - std::abs(remaining) > rounding};
+		return {h, t + h, false};
+	}
+
 	inline void AssembleDAEAugmentedJacobian(const Matrix<Real>& df_dx, const Matrix<Real>& df_dy,
 		const Matrix<Real>& dg_dx, const Matrix<Real>& dg_dy, Real derivativeCoefficient,
 		Matrix<Real>& jacobian) {
@@ -198,6 +221,14 @@ namespace MML {
 		Vector<Real> residual(diffDim + algDim);
 		Matrix<Real> jacobian(diffDim + algDim, diffDim + algDim);
 		Detail::ImplicitNewtonMatrix iterationMatrix;
+		// newton_tol is relative to the size of the differential states: an absolute one would accept the
+		// predictor for small states, and could not be reached for large ones. The algebraic residual
+		// is in the units of the constraints, so it is compared with an absolute tolerance. A step is accepted
+		// only within constraint_tol, so stopping at a larger newton_tol would throw away steps that one more
+		// iteration completes.
+		const Real differentialTolerance = std::max(config.newton_tol, Precision::FewRoundingErrors);
+		const Real algebraicTolerance = std::min(config.newton_tol, config.constraint_tol);
+		Real scale = x.NormL2();
 
 		for (int iteration = 0; ; ++iteration) {
 			result.residual_norm = NoEstimate;
@@ -214,17 +245,33 @@ namespace MML {
 				result.message = "non-finite DAE residual norm";
 				return result;
 			}
-			if (result.residual_norm < config.newton_tol) {
+			Real differential = 0, algebraic = 0;
+			for (int i = 0; i < diffDim + algDim; ++i) {
+				Real& part = i < diffDim ? differential : algebraic;
+				part = std::hypot(part, residual[i]);
+			}
+			// After fast decay the history terms and the derivative are far larger than the state. The first
+			// residual contains them.
+			if (iteration == 0)
+				scale = std::max(scale, differential);
+			const Real stateNorm = std::max(scale, x.NormL2());
+			const Real differentialRatio = differential == 0 ? Real(0) : differential / differentialTolerance / stateNorm;
+			const Real relativeResidual = std::max(algebraic / algebraicTolerance, differentialRatio);
+			if (relativeResidual <= 1) {
 				result.converged = true;
 				return result;
 			}
-			if (iteration >= config.max_newton_iter)
+			if (iteration >= config.max_newton_iter) {
+				// Within newton_tol Newton has done its part: the caller reports the constraint violation.
+				result.converged = differentialRatio <= 1 && algebraic <= config.newton_tol;
+				if (result.converged) return result;
 				break;
+			}
 			result.iterations = iteration + 1;
 
 			Vector<Real> delta = residual * static_cast<MML::Real>(-1.0);
 			try {
-				if (iterationMatrix.NeedsRefresh(result.residual_norm, config.newton_tol,
+				if (iterationMatrix.NeedsRefresh(relativeResidual, Real(1),
 					config.max_newton_iter - iteration - 1, config.reuse_jacobian)) {
 					evaluateJacobian(x, y, jacobian);
 					++result.jacobian_evaluations;
@@ -356,8 +403,9 @@ namespace MML {
 			Matrix<Real> dg_dx(algDim, diffDim), dg_dy(algDim, algDim);
 			while (direction * (t_end - t) > 0 && result.accepted_steps + result.rejected_steps < config.max_steps) {
 				if (!PrepareDAETrajectoryPoint(result, result.accepted_steps + 1)) break;
-				h = direction * std::min(std::abs(h), std::abs(t_end - t));
-				Real nextTime = t + h;
+				const DAETimeStep timeStep = LimitDAETimeStep(t, t_end, h, result.accepted_steps);
+				h = timeStep.h;
+				const Real nextTime = timeStep.nextTime;
 				if (!ValidateDAETimeStep(t, nextTime, result, name)) break;
 				Vector<Real> history = x;
 				Real coefficient = h;

@@ -27,6 +27,11 @@ namespace MML::MatrixAlg
 		template<MMLReal Magnitude>
 		Definiteness ClassifyEigenvalueSigns(const Vector<Magnitude>& eigenvalues, Magnitude tolerance)
 		{
+			// Relative to the largest eigenvalue: the class does not depend on the units
+			Magnitude largest{};
+			for (int index = 0; index < eigenvalues.size(); ++index)
+				largest = std::max(largest, std::abs(eigenvalues[index]));
+			tolerance *= largest;
 			int numPositive = 0;
 			int numNegative = 0;
 			int numZero = 0;
@@ -91,7 +96,7 @@ namespace MML::MatrixAlg
 
 		if constexpr (MMLComplex<Scalar>)
 		{
-			if (!IsHermitian(A, MatrixComparisonTolerance<Magnitude>{tol, tol}))
+			if (!IsHermitian(A, MatrixComparisonTolerance<Magnitude>{{}, tol}))
 				throw MatrixDimensionError("ClassifyDefiniteness - matrix must be Hermitian", n, A.cols(), -1, -1);
 			Matrix<Complex> hermitian(n, n);
 			for (int row = 0; row < n; ++row)
@@ -111,7 +116,7 @@ namespace MML::MatrixAlg
 		}
 		else
 		{
-			if (!IsSymmetric(A, MatrixComparisonTolerance<Magnitude>{tol, tol}))
+			if (!IsSymmetric(A, MatrixComparisonTolerance<Magnitude>{{}, tol}))
 				throw MatrixDimensionError("ClassifyDefiniteness - matrix must be symmetric", n, A.cols(), -1, -1);
 			MatrixSym<Real> symmetric(n);
 			for (int row = 0; row < n; ++row)

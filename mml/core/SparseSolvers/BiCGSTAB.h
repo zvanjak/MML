@@ -97,9 +97,13 @@ public:
 				return result;
 			}
 
-			// Shadow residual: r̂₀ = r₀
-			r0 = r;
-			T r0norm = rnorm;
+			// Shadow residual: r̂₀ = r₀ / ||r₀||. Its length is arbitrary; the length 1 keeps (r̂₀, r)
+			// linear in the residual, so tiny or huge right-hand sides neither underflow nor overflow.
+			const auto setShadowResidual = [&]() {
+				for (int i = 0; i < n; ++i)
+					r0[i] = r[i] / rnorm;
+			};
+			setShadowResidual();
 
 			// Breakdown tests are *relative*: ρ = (r̂₀, r), (r̂₀, v) and (t, t) are bilinear in
 			// quantities that shrink with the residual, so comparing them with a fixed epsilon
@@ -110,16 +114,18 @@ public:
 			T alpha = T(1);
 			T omega = T(1);
 			bool restartedLastStep = false;
+			bool freshDirection = true; // p = r: there is nothing left to restart
 
 			std::fill(p.begin(), p.end(), T(0));
 			std::fill(v.begin(), v.end(), T(0));
 			const auto restartFromTrueResidual = [&]() {
 				r = residual(A, x, b);
 				rnorm = norm2(r);
-				r0 = r;
-				r0norm = rnorm;
+				if (rnorm > T(0))
+					setShadowResidual();
 				rho = alpha = omega = T(1);
 				restartedLastStep = false;
+				freshDirection = true;
 				std::fill(p.begin(), p.end(), T(0));
 				std::fill(v.begin(), v.end(), T(0));
 			};
@@ -132,7 +138,7 @@ public:
 				// Near-breakdown: r has become (numerically) orthogonal to the arbitrary shadow
 				// residual r̂₀. As in Eigen/PETSc, restart the Lanczos process with r̂₀ = r instead
 				// of giving up; only a second breakdown immediately after a restart is fatal.
-				if (std::abs(rho_new) < eps * r0norm * rnorm) {
+				if (std::abs(rho_new) < eps * rnorm) {
 					if (restartedLastStep || !(rnorm > T(0))) {
 						result.status = AlgorithmStatus::NumericalInstability;
 						result.iterations_used = iter;
@@ -143,14 +149,22 @@ public:
 					}
 					r = residual(A, x, b);
 					rnorm = norm2(r);
-					r0 = r;
-					r0norm = rnorm;
-					rho_new = rnorm * rnorm;
+					if (this->checkConvergence(rnorm, bnorm)) {
+						result.status = AlgorithmStatus::Success;
+						result.iterations_used = iter;
+						result.residualNorm = rnorm;
+						result.relativeResidual = rnorm / bnorm;
+						result.error_message = "Converged";
+						return result;
+					}
+					setShadowResidual();
+					rho_new = rnorm;
 					p = r;
 					std::fill(v.begin(), v.end(), T(0));
 					alpha = T(1);
 					omega = T(1);
 					restartedLastStep = true;
+					freshDirection = true;
 				} else {
 					restartedLastStep = false;
 					// β = (ρ_new / ρ_old) * (α / ω)
@@ -173,7 +187,20 @@ public:
 				T r0v = dot(r0, v);
 
 				// Breakdown: v = A p̂ nearly orthogonal to the shadow residual
-				if (std::abs(r0v) < eps * r0norm * norm2(v)) {
+				if (std::abs(r0v) < eps * norm2(v)) {
+					// As for ρ above: r̂₀ is arbitrary, so try once more with the current residual
+					if (!freshDirection) {
+						restartFromTrueResidual();
+						if (this->checkConvergence(rnorm, bnorm)) {
+							result.status = AlgorithmStatus::Success;
+							result.iterations_used = iter;
+							result.residualNorm = rnorm;
+							result.relativeResidual = rnorm / bnorm;
+							result.error_message = "Converged";
+							return result;
+						}
+						continue;
+					}
 					result.status = AlgorithmStatus::NumericalInstability;
 					result.iterations_used = iter;
 					result.residualNorm = rnorm;
@@ -182,6 +209,7 @@ public:
 					return result;
 				}
 
+				freshDirection = false;
 				alpha = rho / r0v;
 
 				// s = r - α * v
@@ -214,10 +242,10 @@ public:
 				t = A * s_hat;
 
 				// ω = (t, s) / (t, t)
-				T tt = dot(t, t);
+				const T tnorm = norm2(t);
 
 				// Breakdown: t = A ŝ vanished although s did not (singular operator)
-				if (!(tt > T(0)) || !std::isfinite(tt)) {
+				if (!(tnorm > T(0)) || !std::isfinite(tnorm)) {
 					result.status = AlgorithmStatus::NumericalInstability;
 					result.iterations_used = iter;
 					result.residualNorm = rnorm;
@@ -226,7 +254,10 @@ public:
 					return result;
 				}
 
-				omega = dot(t, s) / tt;
+				T unitTs = T(0);
+				for (int i = 0; i < n; ++i)
+					unitTs += (t[i] / tnorm) * s[i];
+				omega = unitTs / tnorm;
 
 				// x = x + α * p̂ + ω * ŝ
 				axpy(alpha, p_hat, x);
@@ -255,7 +286,7 @@ public:
 
 				// Stagnation: the stabilisation step ω t changed s by less than rounding, and
 				// the next β = (ρ_new/ρ)(α/ω) would blow up. Scale-aware: compares ||ω t|| to ||s||.
-				if (std::abs(omega) * std::sqrt(tt) <= eps * snorm) {
+				if (std::abs(omega) * tnorm <= eps * snorm) {
 					result.status = AlgorithmStatus::Stalled;
 					result.iterations_used = iter;
 					result.residualNorm = rnorm;

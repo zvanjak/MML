@@ -2,8 +2,6 @@
 #include "../TestPrecision.h"
 #ifndef MML_SINGLE_HEADER_INCLUDE
 #include <mml/core/MetricTensor.h>
-#include <mml/core/DifferentialGeometry/MetricAdapters.h>
-#include <mml/core/DifferentialGeometry/Frames.h>
 #include <mml/core/Fields/FieldOperations.h>
 #include <mml/core/CoordTransf/CoordTransf3D.h>
 #endif
@@ -116,21 +114,7 @@ TEST_CASE("Metric musical operations preserve exact index slots and inverse pair
 	CHECK_THROWS_AS(metric.LowerIndex(t, 2, pos), ArgumentError);
 }
 
-TEST_CASE("Covariant access and typed adapters respect inverse metric storage", "[metric-field-contract]") {
-	MetricTensorSphericalContravar inverse;
-	const VectorN<Real, 3> pos{2, Constants::PI/2, 0};
-	const auto typed = MetricAt<3, Spherical3>(inverse, pos);
-	CHECK_THAT(typed.covariantComponents()(1,1), Catch::Matchers::WithinAbs(Real(4), Real(1e-12)));
-	const auto cov = inverse.GetCovariantMetric(pos);
-	const auto inv = inverse.GetContravariantMetric(pos);
-	CHECK_THAT(cov(1,1)*inv(1,1), Catch::Matchers::WithinAbs(Real(1), Real(1e-12)));
-	const TangentVector<3, Spherical3> v{1, 2, 3};
-	const auto back = Sharp(typed, Flat(typed, v));
-	for (int i=0;i<3;++i) CHECK_THAT(back[i], Catch::Matchers::WithinAbs(v[i], Real(1e-12)));
-	StoredMetric asymmetric;
-	asymmetric.asymmetric = true;
-	CHECK_THROWS_AS(asymmetric.GetCovariantMetric({0,0}), DomainError);
-}
+
 
 TEST_CASE("Legacy induced metrics retain every ambient Jacobian row and borrow safely", "[metric-field-contract]") {
 	Embed embedding;
@@ -143,37 +127,9 @@ TEST_CASE("Legacy induced metrics retain every ambient Jacobian row and borrow s
 	CHECK_FALSE((std::is_constructible_v<Adapter, Embed&&>));
 }
 
-TEST_CASE("Lorentzian classification rejects nonfinite data and invalid tolerances", "[metric-field-contract]") {
-	MetricTensorMinkowski metric;
-	const VectorN<Real,4> origin{0,0,0,0};
-	CHECK(metric.IsTimelike({2,1,0,0}, origin));
-	CHECK(metric.IsSpacelike({1,2,0,0}, origin));
-	CHECK(metric.IsNull({1,1,0,0}, origin));
-	const Real nan = std::numeric_limits<Real>::quiet_NaN();
-	CHECK_THROWS_AS(metric.ClassifyInterval({nan,0,0,0}, origin), DomainError);
-	CHECK_THROWS_AS(metric.ClassifyInterval({1,0,0,0}, origin, -1), NumericInputError);
-	CHECK_THROWS_AS(metric.ClassifyInterval({1,0,0,0}, origin, nan), NumericInputError);
-	struct LocalFrame {};
-	CHECK_NOTHROW((MetricAt<4, LocalFrame>(metric, origin)));
-}
 
-TEST_CASE("Frenet normal is invariant under regular slow and small reparameterizations", "[metric-field-contract]") {
-	const Real angularStep = TOL(1e-3, Precision::SixthRootEps);
-	for (Real frequency : {Real(1), Real(1e-8)}) {
-		ParameterizedCircle circle; circle.frequency = frequency;
-		const auto frame = DifferentialGeometry::ComputeFrenetFrame(circle, 0, angularStep/frequency);
-		CHECK_THAT(frame.normal[0], Catch::Matchers::WithinAbs(Real(-1), Real(1e-6)));
-		CHECK_THAT(frame.curvature, Catch::Matchers::WithinAbs(Real(1), FrameDifferenceBudget(angularStep)));
-		CHECK(NormalDefined(frame));
-	}
-	ParameterizedCircle small; small.radius = TOL(1e-200, 1e-25);
-	const auto frame = DifferentialGeometry::ComputeFrenetFrame(small, 0);
-	CHECK_THAT(frame.normal[0], Catch::Matchers::WithinAbs(Real(-1), Real(1e-8)));
-	CHECK_THAT(frame.speed, Catch::Matchers::WithinRel(small.radius, Precision::EqualityTolerance));
-	CHECK_THAT(frame.curvature, Catch::Matchers::WithinRel(1 / small.radius, Precision::EqualityTolerance));
-	CHECK((has_normal_flag<decltype(frame)>));
-	CHECK_THROWS_AS(DifferentialGeometry::ComputeFrenetFrame(small, 0, Real(-1)), NumericInputError);
-}
+
+
 
 TEST_CASE("Detailed finite policy and failed callback counts are truthful", "[metric-field-contract]") {
 	Quadratic f; f.poison = true;
@@ -283,29 +239,14 @@ TEST_CASE("Raised metric slots reach the actual anisotropic tensor transformatio
 	CHECK_THROWS_AS(reduced.GetContravariantMetric({0,0,0}),SingularMatrixError);
 }
 
-TEST_CASE("Zero curvature is explicit without rejecting a regular straight frame", "[metric-field-contract]") {
-	struct Line : IParametricCurve<2>, ICurveDerivativeProvider<2> {
-		Real getMinT() const override { return -1; }
-		Real getMaxT() const override { return 1; }
-		VectorN<Real,2> operator()(Real t) const override { return {t,0}; }
-		VectorN<Real,2> EvaluateDerivative(Real, int order) const override { return order==1 ? VectorN<Real,2>{1,0} : VectorN<Real,2>{0,0}; }
-	} line;
-	const auto frame=DifferentialGeometry::ComputeFrenetFrame(line,0);
-	CHECK_FALSE(NormalDefined(frame));
-	CHECK(frame.curvature==0);
-	CHECK(frame.normal[0]==0);
-	CHECK(frame.normal[1]==0);
-	CHECK(frame.tangent[0]==1);
-	CHECK_THROWS_AS(DifferentialGeometry::ComputeFrenetFrame(line,2),DomainError);
-}
+
 
 TEST_CASE("Detailed numerical orders have their advertised stencil costs", "[metric-field-contract]") {
 	const VectorN<Real,3> p{2,1,Real(.5)};
-	for (int order : {0,1,2,4,6,8}) for (bool error : {false,true}) {
+	for (int order : {1,2,4,6,8}) for (bool error : {false,true}) {
 		Quadratic f; LinearField field;
 		FieldOperationConfig config; config.derivative_order=order; config.estimate_error=error;
-		const int effective=order==0 ? 4 : order;
-		const int firstCost=effective==1 ? (error ? 3 : 2) : effective+(error ? 2 : 0);
+		const int firstCost=order==1 ? (error ? 3 : 2) : order+(error ? 2 : 0);
 		CHECK(ScalarFieldOperations::GradientCartDetailed(f,p,config).function_evaluations==3*firstCost);
 		CHECK(VectorFieldOperations::DivCartDetailed(field,p,config).function_evaluations==3*firstCost);
 		CHECK(VectorFieldOperations::DivSpherDetailed(field,p,config).function_evaluations==1+3*firstCost);
@@ -316,7 +257,7 @@ TEST_CASE("Detailed numerical orders have their advertised stencil costs", "[met
 		CHECK(det.function_evaluations==field.calls-before);
 		CHECK(det.function_evaluations==3*firstCost);
 	}
-	for (int order : {0,2,4}) for(bool error : {false,true}) {
+	for (int order : {2,4}) for(bool error : {false,true}) {
 		Quadratic f; FieldOperationConfig config; config.derivative_order=order; config.estimate_error=error;
 		const int first=order==2 ? 2 : 4;
 		const int second=order==2 ? 3 : 5;
@@ -325,6 +266,17 @@ TEST_CASE("Detailed numerical orders have their advertised stencil costs", "[met
 		CHECK(ScalarFieldOperations::LaplacianSpherDetailed(f,Vec3Sph(p),config).function_evaluations==3*sc+2*fc);
 		CHECK(ScalarFieldOperations::LaplacianCylDetailed(f,Vec3Cyl(p),config).function_evaluations==3*sc+fc);
 	}
+}
+
+TEST_CASE("Adaptive field derivatives stay cheap for smooth fields", "[metric-field-contract]") {
+	const VectorN<Real,3> p{2,1,Real(.5)};
+	Quadratic f; LinearField field;
+	const auto gradient=ScalarFieldOperations::GradientCartDetailed(f,p);
+	const auto laplacian=ScalarFieldOperations::LaplacianCartDetailed(f,p);
+	const auto divergence=VectorFieldOperations::DivCartDetailed(field,p);
+	CHECK(gradient.function_evaluations<=60);
+	CHECK(laplacian.function_evaluations<=60);
+	CHECK(divergence.function_evaluations<=60);
 }
 
 TEST_CASE("Detailed controls apply to every scalar and vector result surface", "[metric-field-contract]") {
@@ -361,21 +313,7 @@ TEST_CASE("Detailed controls apply to every scalar and vector result surface", "
 	CHECK(f.calls==0);
 }
 
-TEST_CASE("Typed and legacy metrics reject malformed storage without assuming positivity", "[metric-field-contract]") {
-	struct Frame {};
-	for (Real scale : {TOL(1e-200, 1e-20),Real(1),TOL(1e200, 1e20)}) {
-		CHECK_NOTHROW((Metric<2,Frame>(MatrixNM<Real,2,2>{-2*scale,0,0,3*scale})));
-		CHECK_THROWS_AS((Metric<2,Frame>(MatrixNM<Real,2,2>{2*scale,scale,0,3*scale})),DomainError);
-	}
-	struct Mixed : MetricTensorField<2> {
-		Mixed() : MetricTensorField<2>(1,1) {}
-		Real component(int i,int j,const VectorN<Real,2>&) const override { return i==j ? Real(1) : Real(0); }
-	} mixed;
-	CHECK_THROWS_AS(mixed.GetCovariantMetric({0,0}),DomainError);
-	CHECK_THROWS_AS(mixed.GetContravariantMetric({0,0}),DomainError);
-	const Real nan=std::numeric_limits<Real>::quiet_NaN();
-	CHECK_THROWS_AS((Metric<2,Frame>(MatrixNM<Real,2,2>{1,0,0,nan})),DomainError);
-}
+
 
 TEST_CASE("Detailed vector and provider routes enforce finite policy with exact failed work", "[metric-field-contract]") {
 	struct BadVector : IVectorFunction<3> {
@@ -418,27 +356,7 @@ TEST_CASE("Detailed vector and provider routes enforce finite policy with exact 
 	CHECK(scalar.calls==0);
 }
 
-TEST_CASE("Darboux curvature survives slow reversed surface parameterizations", "[metric-field-contract]") {
-	struct Equator : IParametricCurve<2> {
-		Real frequency=Real(1e-8);
-		Real getMinT() const override {return Constants::NegInf;}
-		Real getMaxT() const override {return Constants::PosInf;}
-		VectorN<Real,2> operator()(Real t) const override {return {Constants::PI/2,1+frequency*t};}
-	} curve;
-	Surfaces::Sphere sphere(1);
-	const Real angularStep = TOL(1e-3, Precision::SixthRootEps);
-	for(Real frequency : {Real(1e-8),Real(-1e-8),TOL(1e-100, 1e-15),-TOL(1e-100, 1e-15)}) {
-		curve.frequency=frequency;
-		const auto frame=DifferentialGeometry::ComputeDarbouxFrame(sphere,curve,0,angularStep/std::abs(frequency));
-		CHECK_THAT(frame.curvature,Catch::Matchers::WithinAbs(Real(1),FrameDifferenceBudget(angularStep)));
-		CHECK_THAT(frame.normalCurvature,Catch::Matchers::WithinAbs(Real(-1),FrameDifferenceBudget(angularStep)));
-		// Sphere's inherited normal also contains first-order surface-difference error.
-		const Real normalStep = Derivation::ScaleStep(Derivation::NDer1_h, Constants::PI / 2);
-		CHECK_THAT(frame.geodesicCurvature,Catch::Matchers::WithinAbs(Real(0),
-			TOL(1e-6, FrameDifferenceBudget(angularStep) + normalStep)));
-		CHECK_THAT(frame.tangentNormal.NormL2(),Catch::Matchers::WithinAbs(Real(1),TOL(1e-12, Precision::RoundoffZeroThreshold)));
-	}
-}
+
 
 TEST_CASE("Physical coordinate formulas match independent polynomial identities", "[metric-field-contract]") {
 	struct Quartic : IScalarFunction<3>, IScalarDerivativeProvider<3> {

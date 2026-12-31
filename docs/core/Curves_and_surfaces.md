@@ -86,7 +86,14 @@ Nonfinite or unrepresentable intermediate metric arithmetic raises `GeometryErro
 Finite-difference resolution, translation cancellation, ill-conditioned charts
 and floating-point range still limit accuracy.
 
-Numerical surface second partials use `Precision::FourthRootEps` as their base
+Tangents, normals, fundamental forms and curvatures of `ISurfaceCartesian` use
+differences that find their own step (`Differential::SurfacePartials`), so the
+parameters can have any unit. Points outside the domain, where the surface throws
+an MML exception or returns NaN, are not used: at the edge the tangents are
+one-sided, but second derivatives, and so curvatures, need points on both sides.
+
+The free functions `Derivation::NDer1_u`, `NDer2_uu` and the like keep fixed steps.
+Their second partials use `Precision::FourthRootEps` as their base
 step, balancing O(h²) truncation against O(epsilon/h²) roundoff. First-partial
 defaults and analytic/AD overrides are unchanged. Existing parameter scaling is
 retained; explicit steps remain available for poorly scaled or narrow charts.
@@ -108,7 +115,7 @@ const Real gaussian = sphere.GaussianCurvature(u, w);
 const Real mean = sphere.MeanCurvature(u, w);
 std::cout << "Surface second partial norm: " << secondUU.NormL2() << '\n';
 std::cout << "Second partial error estimate: " << estimate << '\n';
-std::cout << "Normalized curvature errors: " << gaussian * 4 - 1 << ", " << mean * 2 + 1 << '\n';
+std::cout << "Normalized curvature errors: " << gaussian * 4 - 1 << ", " << mean * 2 - 1 << '\n';
 ```
 
 `isArcLengthParametrized` now checks speed against one, using
@@ -460,8 +467,10 @@ bool isHyperbolic(Real u, Real w, Real eps); // K < 0?
 - Intrinsic invariant (Gauss's Theorema Egregium)
 
 **Mean Curvature:**
-- H = (EN + GL - 2FM) / (2(EG - F²))
-- Extrinsic measure
+- H = -(EN + GL - 2FM) / (2(EG - F²))
+- Extrinsic measure: positive where the surface bends away from its normal, 1/R for a sphere
+  with an outward normal. The principal curvatures have the same sign convention.
+  Before version 2.1 both had the opposite sign.
 
 ### PlaneSurface
 
@@ -720,7 +729,7 @@ sphere.GetFirstNormalFormCoefficients(Constants::PI/2, 0, E, F, G);
 
 Real L, M, N;
 sphere.GetSecondNormalFormCoefficients(Constants::PI/2, 0, L, M, N);
-// L = R = 5, M = 0, N = R·sin²(u) = 5
+// L = -R = -5, M = 0, N = -R·sin²(u) = -5 (the normal points outward)
 ```
 
 ### Principal Curvatures

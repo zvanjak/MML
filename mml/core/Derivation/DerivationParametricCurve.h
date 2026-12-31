@@ -73,16 +73,8 @@ namespace MML
 		template <int N>
 		static VectorN<Real, N> NDer4(const IParametricCurve<N>& f, Real t, Real h, Real* error = nullptr)
 		{
-			using Stencil = Detail::FirstDerivativeStencil<Detail::FirstDerivativeOrder::Four>;
-			auto result = Detail::EvaluateFirstDerivativeStencilWithOffsets<Detail::FirstDerivativeOrder::Four>(
-				[&](int offset) { return f(t + offset * h); }, [](const auto& value) { return value.NormL2(); }, h, error != nullptr,
-				Stencil::value_offsets, Stencil::error_offsets,
-				[](const auto& at, const auto& norm, Real step) {
-					Real truncation = norm(at(3) - at(-3)) / static_cast<MML::Real>(2.0) + static_cast<MML::Real>(2.0) * norm(at(-2) - at(2))
-					                + static_cast<MML::Real>(5.0) * norm(at(1) - at(-1)) / static_cast<MML::Real>(2.0);
-					return std::abs(truncation) / (static_cast<MML::Real>(30.0) * step)
-					     + Constants::Eps * (norm(at(2)) + norm(at(-2)) + static_cast<MML::Real>(8.0) * (norm(at(-1)) + norm(at(1)))) / (static_cast<MML::Real>(12.0) * step);
-				});
+			auto result = Detail::EvaluateFirstDerivativeStencil<Detail::FirstDerivativeOrder::Four>(
+				[&](int offset) { return f(t + offset * h); }, [](const auto& value) { return value.NormL2(); }, h, error != nullptr);
 			if (error) *error = result.error;
 			return result.value;
 		}

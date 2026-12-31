@@ -25,6 +25,9 @@
 #include <mml/interfaces/IComplexFunction.h>
 #include <mml/core/Derivation/DerivationComplex.h>
 
+#include <algorithm>
+#include <cmath>
+
 namespace MML {
 	namespace RootFinding {
 
@@ -136,7 +139,10 @@ namespace MML {
 				result.iterations_used = j + 1;
 				Complex dfz = Derivation::NDer4Complex(func, z);
 
-				if (!IsFiniteValue(dfz) || std::abs(dfz) < std::sqrt(Constants::Eps))
+				// A slope that changes f over the stencil by less than its rounding error is only noise.
+				// The comparison is relative to f: a slope that is small because f is small is a good one.
+				const Real stencilStep = Derivation::Detail::ScaleStepComplex(Derivation::NDer4_h, z);
+				if (!IsFiniteValue(dfz) || std::abs(dfz) * stencilStep <= Constants::Eps * std::abs(fz))
 					return Detail::FinishComplexRootResult(result, timer, z, fz,
 						AlgorithmStatus::NumericalInstability, "Non-finite or near-zero derivative in NewtonComplex");
 
@@ -232,13 +238,21 @@ namespace MML {
 					return Detail::FinishComplexRootResult(result, timer, z2, f2,
 						AlgorithmStatus::Stalled, "Muller: repeated interpolation points");
 
+				// The step does not depend on the size of f, so scale the values to about 1 with a power of two:
+				// their products cannot overflow or underflow for functions with very large or small values.
+				Real largest = 0;
+				for (Complex value : {f0, f1, f2})
+					largest = std::max({largest, std::abs(value.real()), std::abs(value.imag())});
+				const Real scale = std::scalbn(Real(1), std::ilogb(largest));
+				const Complex g0 = f0 / scale, g1 = f1 / scale, g2 = f2 / scale;
+
 				// Divided differences for quadratic interpolation
 				Complex q = (z2 - z1) / (z1 - z0);
-				Complex A = q * f2 - q * (static_cast<MML::Real>(1.0) + q) * f1 + q * q * f0;
-				Complex B = (static_cast<MML::Real>(2.0) * q + static_cast<MML::Real>(1.0)) * f2
-				          - (static_cast<MML::Real>(1.0) + q) * (static_cast<MML::Real>(1.0) + q) * f1
-				          + q * q * f0;
-				Complex C = (static_cast<MML::Real>(1.0) + q) * f2;
+				Complex A = q * g2 - q * (static_cast<MML::Real>(1.0) + q) * g1 + q * q * g0;
+				Complex B = (static_cast<MML::Real>(2.0) * q + static_cast<MML::Real>(1.0)) * g2
+				          - (static_cast<MML::Real>(1.0) + q) * (static_cast<MML::Real>(1.0) + q) * g1
+				          + q * q * g0;
+				Complex C = (static_cast<MML::Real>(1.0) + q) * g2;
 
 				// Discriminant
 				Complex disc = B * B - static_cast<MML::Real>(4.0) * A * C;
@@ -254,7 +268,11 @@ namespace MML {
 				if (!IsFiniteValue(denom))
 					return Detail::FinishComplexRootResult(result, timer, z2, f2,
 						AlgorithmStatus::NumericalInstability, "Muller: non-finite interpolation denominator");
-				if (std::abs(denom) < Constants::Eps)
+				// Three equal values have no slope. Otherwise the denominator only means nothing when it is as small
+				// as the rounding error of its terms, which can be far below 1 (a far start next to a close one).
+				const Real terms = std::abs(static_cast<MML::Real>(2.0) * q + static_cast<MML::Real>(1.0)) * std::abs(g2)
+				                 + std::norm(static_cast<MML::Real>(1.0) + q) * std::abs(g1) + std::norm(q) * std::abs(g0);
+				if ((f0 == f1 && f1 == f2) || std::abs(denom) <= Constants::Eps * terms)
 					return Detail::FinishComplexRootResult(result, timer, z2, f2,
 						AlgorithmStatus::Stalled, "Muller: degenerate quadratic (zero denominator)");
 
@@ -275,14 +293,15 @@ namespace MML {
 
 		/// @brief Convenience overload: Muller's method with evenly-spaced starting points.
 		/// @details Creates three starting points z0-h, z0, z0+h around initial guess z0.
-		///          The step h defaults to 0.5 to provide reasonable initial spacing.
+		///          The step h is 0.5, or sqrt(epsilon) * |z0| if that is larger, so that the three
+		///          points stay well apart for a large z0.
 		static inline ComplexRootFindingResult FindRootMuller(
 			const IComplexFunction& func,
 			Complex z0,
 			Real tolerance = Precision::ComplexRootFindingTolerance,
 			int max_iterations = 100)
 		{
-			Real h = 0.5;
+			const Real h = std::max(Real(0.5), std::sqrt(Constants::Eps) * std::abs(z0));
 			return FindRootMuller(func, z0 - h, z0, z0 + h, tolerance, max_iterations);
 		}
 

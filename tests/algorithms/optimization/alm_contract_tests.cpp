@@ -210,7 +210,7 @@ TEST_CASE("ALM contracts: fixed and one-sided bounds have finite feasible evalua
 		CHECK(result.outer_iterations == 2);
 		CHECK(result.last_inner_status == AlgorithmStatus::Success);
 		CHECK(result.function_evaluations == calls);
-		CHECK(calls == 9);
+		CHECK(calls == 15);	// per inner solve: the simplex, the restart that confirms it, and the final check
 	}
 	SECTION("a fixed coordinate and an unbounded side")
 	{
@@ -301,8 +301,12 @@ TEST_CASE("ALM contracts: partial inner minimizer is retained without false succ
 
 TEST_CASE("ALM contracts: later inner failure invalidates the previous step proxy", "[ALM][alm-contract]")
 {
+	// The first Lagrangian is constant. The budget is enough for that one, but not for the second.
 	ALMConfig config;
-	config.max_inner_iterations = 2;
+	const ScalarFunction<1> one([](const VectorN<Real, 1>&) { return Real(1); });
+	const auto constant = NelderMead(config.inner_tolerance).Minimize(one, VectorN<Real, 1>{0}, config.inner_simplex_delta);
+	REQUIRE(constant.converged);
+	config.max_inner_iterations = constant.function_evaluations + 1;
 	AugmentedLagrangian<1> solver(config);
 	solver.AddEqualityConstraint([](const VectorN<Real, 1>& x) { return x[0] + 1; });
 	auto objective = [](const VectorN<Real, 1>& x) { return 1 - 5 * (x[0] + 1) * (x[0] + 1); };
@@ -311,7 +315,7 @@ TEST_CASE("ALM contracts: later inner failure invalidates the previous step prox
 	CHECK(result.outer_iterations == 2);
 	CHECK(result.last_inner_status == AlgorithmStatus::MaxIterationsExceeded);
 	CHECK(std::isnan(result.stationarity_measure));
-	CHECK(result.function_evaluations == 5);
+	CHECK(result.function_evaluations > constant.function_evaluations);
 	CHECK(result.error_message.find("inner solve failed") != std::string::npos);
 }
 

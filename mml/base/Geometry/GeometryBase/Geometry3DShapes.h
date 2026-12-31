@@ -13,6 +13,7 @@
 #define MML_GEOMETRY_3D_SHAPES_H
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include <mml/MMLBase.h>
@@ -229,8 +230,9 @@ namespace MML {
 		static Tetrahedron Regular(Real edge) { return Tetrahedron(edge, edge, edge, edge, edge, edge); }
 
 		bool IsRegular(Real eps = Precision::ShapePropertyTolerance) const {
-			return std::abs(_ab - _ac) < eps && std::abs(_ab - _ad) < eps && std::abs(_ab - _bc) < eps && std::abs(_ab - _bd) < eps &&
-				   std::abs(_ab - _cd) < eps;
+			return std::ranges::all_of(std::array{_ac, _ad, _bc, _bd, _cd}, [&](Real edge) {
+				return detail::GeometryLengthsEqual(_ab, edge, _ab, eps);
+			});
 		}
 
 		/// @brief Volume from the Gram determinant of AB, AC and AD (equivalent to Cayley-Menger).
@@ -289,13 +291,18 @@ namespace MML {
 		Triangle FaceACD() const { return Triangle(_ac, _ad, _cd); }
 		Triangle FaceBCD() const { return Triangle(_bc, _bd, _cd); }
 
-		// For regular tetrahedron
+		// Inscribed and circumscribed sphere
 		Real Inradius() const { return MML::Real(3.0) * Volume() / SurfaceArea(); }
 
 		Real Circumradius() const {
-			if (!IsRegular())
-				return 0; // Only valid for regular
-			return _ab * sqrt(MML::Real(6.0)) / MML::Real(4.0);
+			// The products of opposite edges are the sides of a triangle with the area 6 V R
+			const Real volume = Volume();
+			if (volume == 0)
+				throw GeometryError("Tetrahedron::Circumradius - the vertices are coplanar");
+			const Real scale = std::max({_ab, _ac, _ad, _bc, _bd, _cd});
+			const Real area = detail::GeometryTriangleArea((_ab / scale) * (_cd / scale), (_ac / scale) * (_bd / scale),
+				(_ad / scale) * (_bc / scale));
+			return scale * area / (6 * (volume / scale / scale / scale));
 		}
 	};
 
@@ -320,7 +327,7 @@ namespace MML {
 			, _polar(polar) {}
 
 		bool IsValid() const { return _equatorial > 0 && _polar > 0; }
-		bool IsSphere(Real eps = Precision::ShapePropertyTolerance) const { return std::abs(_equatorial - _polar) < eps; }
+		bool IsSphere(Real eps = Precision::ShapePropertyTolerance) const { return detail::GeometryLengthsEqual(_equatorial, _polar, std::max(_equatorial, _polar), eps); }
 		bool IsOblate() const { return _equatorial > _polar; }	// flattened at poles (like Earth)
 		bool IsProlate() const { return _polar > _equatorial; } // elongated at poles
 
@@ -331,15 +338,13 @@ namespace MML {
 
 		// Eccentricity
 		Real Eccentricity() const {
-			if (IsOblate())
-				return sqrt(MML::Real(1.0) - (_polar * _polar) / (_equatorial * _equatorial));
-			else
-				return sqrt(MML::Real(1.0) - (_equatorial * _equatorial) / (_polar * _polar));
+			const Real longer = std::max(_equatorial, _polar), shorter = std::min(_equatorial, _polar);
+			return longer == 0 ? Real(0) : std::sqrt((longer - shorter) / longer * (1 + shorter / longer));
 		}
 
 		// Surface area (exact formula involves elliptic integrals, using approximation)
 		Real SurfaceArea() const {
-			if (IsSphere())
+			if (_equatorial == _polar)
 				return MML::Real(4.0) * Constants::PI * _equatorial * _equatorial;
 
 			Real a = _equatorial, c = _polar;

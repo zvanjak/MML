@@ -13,8 +13,6 @@
 #include <mml/core/CoordTransf/CoordTransfCylindrical.h>
 #include <mml/core/CoordTransf/CoordTransf3D.h>
 #include <mml/core/Fields/Fields.h>
-#include <mml/core/DifferentialGeometry/Atlas.h>
-#include <mml/core/DifferentialGeometry/CoordinateMap.h>
 
 #endif
 
@@ -60,16 +58,7 @@ void Docs_Demo_CoordinateContracts()
 	require(std::isfinite(spherical[0]) && std::abs(spherical[1] - Constants::PI / 4) < Precision::LooseTolerance,
 		"Large finite spherical conversion failed");
 
-	auto atlas = DifferentialGeometry::MakeUnitSphereStereographicAtlas();
-	const Point<Real, 2, Parameter2> p{large, 0};
-	const auto embedded = atlas.chart(0).map_point(p);
-	const auto opposite = atlas.transition(0, 1, p);
-	require(std::isfinite(embedded[2]) && std::abs(opposite[0] * large - 1) < Precision::LooseTolerance,
-		"Large finite stereographic chart transition failed");
-	auto identity = MakeIdentityCoordinateMap<Cartesian2, 2>();
-	const auto pulled = identity.pull_back(BasisOneForm<0, 2, Cartesian2>(), Point<Real, 2, Cartesian2>{1, 2});
-	require(pulled.Component(0) == 1 && pulled.Component(1) == 0, "Identity one-form overload is hidden");
-	std::cout << "Coordinate value, mixed-variance tensor, local derivative, and finite chart contracts passed\n";
+	std::cout << "Coordinate value, mixed-variance tensor, and local derivative contracts passed\n";
 }
 
 void Docs_Demo_CoordTransf_Transf()

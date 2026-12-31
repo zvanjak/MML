@@ -149,9 +149,9 @@ TEST_CASE("InverseRadialPotentialForceFieldCart - Along x-axis", "[Fields][Force
     VectorN<Real, 3> x{2.0, 0.0, 0.0};
     VectorN<Real, 3> F = InverseRadialPotentialForceFieldCart(x);
     
-    // F = -r/|r|³ = -1/r² in direction of -r_hat
-    // At (2,0,0): F = -(2,0,0)/8 = (-0.25, 0, 0)
-    REQUIRE(F[0] == Catch::Approx(-0.25));
+    // F = r/|r|³ = 1/r² in direction of r_hat
+    // At (2,0,0): F = (2,0,0)/8 = (0.25, 0, 0)
+    REQUIRE(F[0] == Catch::Approx(0.25));
     REQUIRE(F[1] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
     REQUIRE(F[2] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
 }
@@ -160,8 +160,8 @@ TEST_CASE("InverseRadialPotentialForceFieldCart - Unit distance", "[Fields][Forc
     VectorN<Real, 3> x{1.0, 0.0, 0.0};
     VectorN<Real, 3> F = InverseRadialPotentialForceFieldCart(x);
     
-    // F = -r/|r|³ = -r/1 = -r
-    REQUIRE(F[0] == Catch::Approx(-1.0));
+    // F = r/|r|³ = r/1 = r
+    REQUIRE(F[0] == Catch::Approx(1.0));
     REQUIRE(F[1] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
     REQUIRE(F[2] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
 }
@@ -171,8 +171,8 @@ TEST_CASE("InverseRadialPotentialForceFieldCart - 3D point", "[Fields][Force][Ca
     VectorN<Real, 3> F = InverseRadialPotentialForceFieldCart(x);
     
     // |r| = sqrt(3), |r|³ = 3*sqrt(3)
-    // F = -r / |r|³ = -(1,1,1) / (3*sqrt(3))
-    Real expected = -MML::Real(1.0) / (MML::Real(3.0) * std::sqrt(MML::Real(3.0)));
+    // F = r / |r|³ = (1,1,1) / (3*sqrt(3))
+    Real expected = MML::Real(1.0) / (MML::Real(3.0) * std::sqrt(MML::Real(3.0)));
     REQUIRE(F[0] == Catch::Approx(expected));
     REQUIRE(F[1] == Catch::Approx(expected));
     REQUIRE(F[2] == Catch::Approx(expected));
@@ -183,21 +183,20 @@ TEST_CASE("InverseRadialPotentialForceFieldCart - With constant", "[Fields][Forc
     Real constant = 5.0;
     VectorN<Real, 3> F = InverseRadialPotentialForceFieldCart(constant, x);
     
-    // F = -C * r / |r|³ = -5 * (1,0,0) / 1 = (-5, 0, 0)
-    REQUIRE(F[0] == Catch::Approx(-5.0));
+    // F = C * r / |r|³ = 5 * (1,0,0) / 1 = (5, 0, 0)
+    REQUIRE(F[0] == Catch::Approx(5.0));
     REQUIRE(F[1] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
     REQUIRE(F[2] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
 }
 
-TEST_CASE("InverseRadialPotentialForceFieldCart - Points radially inward", "[Fields][Force][Cartesian]") {
-    // For positive (attractive) potential, force points toward origin
+TEST_CASE("InverseRadialPotentialForceFieldCart - Direction follows the sign of the constant", "[Fields][Force][Cartesian]") {
+    // Repulsive for C > 0, attractive for C < 0 (gravity)
     VectorN<Real, 3> x{3.0, 4.0, 0.0};
-    VectorN<Real, 3> F = InverseRadialPotentialForceFieldCart(x);
-    
-    // Force should be anti-parallel to position vector
-    // F · x < 0 means inward pointing
-    Real dot = F[0] * x[0] + F[1] * x[1] + F[2] * x[2];
-    REQUIRE(dot < 0);
+    for (Real constant : {Real(1), Real(-1)}) {
+        VectorN<Real, 3> F = InverseRadialPotentialForceFieldCart(constant, x);
+        Real dot = F[0] * x[0] + F[1] * x[1] + F[2] * x[2];
+        REQUIRE(dot * constant > 0);
+    }
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -208,8 +207,8 @@ TEST_CASE("InverseRadialPotentialForceFieldSph - Unit radius", "[Fields][Force][
     VectorN<Real, 3> x{1.0, 0.5, 0.0};  // r=1
     VectorN<Real, 3> F = InverseRadialPotentialForceFieldSph(x);
     
-    // F = (-1/r², 0, 0) in (e_r, e_theta, e_phi) basis
-    REQUIRE(F[0] == Catch::Approx(-1.0));
+    // F = (1/r², 0, 0) in (e_r, e_theta, e_phi) basis
+    REQUIRE(F[0] == Catch::Approx(1.0));
     REQUIRE(F[1] == Catch::Approx(0.0));
     REQUIRE(F[2] == Catch::Approx(0.0));
 }
@@ -218,19 +217,19 @@ TEST_CASE("InverseRadialPotentialForceFieldSph - Radius 2", "[Fields][Force][Sph
     VectorN<Real, 3> x{2.0, 1.0, 2.0};  // r=2
     VectorN<Real, 3> F = InverseRadialPotentialForceFieldSph(x);
     
-    // F = (-1/4, 0, 0)
-    REQUIRE(F[0] == Catch::Approx(-0.25));
+    // F = (1/4, 0, 0)
+    REQUIRE(F[0] == Catch::Approx(0.25));
     REQUIRE(F[1] == Catch::Approx(0.0));
     REQUIRE(F[2] == Catch::Approx(0.0));
 }
 
 TEST_CASE("InverseRadialPotentialForceFieldSph - With constant", "[Fields][Force][Spherical]") {
     VectorN<Real, 3> x{2.0, 0.0, 0.0};  // r=2
-    Real constant = -4.0;  // Repulsive
+    Real constant = -4.0;  // Attractive
     VectorN<Real, 3> F = InverseRadialPotentialForceFieldSph(constant, x);
     
-    // F = (4/4, 0, 0) = (1, 0, 0) - outward for negative constant
-    REQUIRE(F[0] == Catch::Approx(1.0));
+    // F = (-4/4, 0, 0) = (-1, 0, 0) - inward for negative constant
+    REQUIRE(F[0] == Catch::Approx(-1.0));
     REQUIRE(F[1] == Catch::Approx(0.0));
     REQUIRE(F[2] == Catch::Approx(0.0));
 }
@@ -324,9 +323,9 @@ TEST_CASE("InverseRadialForceFieldCart - Default constructor", "[Fields][Class][
     VectorN<Real, 3> x{1.0, 0.0, 0.0};
     
     // Default constant is -1.0
-    // F = -1 * (-r/|r|³) = r/|r|³ = (1,0,0)/1 = (1,0,0)
+    // F = -1 * r/|r|³ = -(1,0,0)/1 = (-1,0,0), toward the origin
     VectorN<Real, 3> F = field(x);
-    REQUIRE(F[0] == Catch::Approx(1.0));
+    REQUIRE(F[0] == Catch::Approx(-1.0));
     REQUIRE(F[1] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
     REQUIRE(F[2] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
 }
@@ -335,9 +334,9 @@ TEST_CASE("InverseRadialForceFieldCart - Custom constant", "[Fields][Class][Cart
     InverseRadialForceFieldCart field(2.0);
     VectorN<Real, 3> x{1.0, 0.0, 0.0};
     
-    // F = 2 * (-r/|r|³) = -2*(1,0,0) = (-2,0,0)
+    // F = 2 * r/|r|³ = 2*(1,0,0) = (2,0,0)
     VectorN<Real, 3> F = field(x);
-    REQUIRE(F[0] == Catch::Approx(-2.0));
+    REQUIRE(F[0] == Catch::Approx(2.0));
     REQUIRE(F[1] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
     REQUIRE(F[2] == Catch::Approx(0.0).margin(TOL(1e-14, 1e-5)));
 }
@@ -368,9 +367,9 @@ TEST_CASE("InverseRadialForceFieldSpher - Default constructor", "[Fields][Class]
     VectorN<Real, 3> x{1.0, 0.5, 1.0};  // r=1
     
     // Default constant is -1.0
-    // F = -1 * (-1/r², 0, 0) = (1/r², 0, 0) = (1, 0, 0)
+    // F = -1 * (1/r², 0, 0) = (-1, 0, 0), toward the origin
     VectorN<Real, 3> F = field(x);
-    REQUIRE(F[0] == Catch::Approx(1.0));
+    REQUIRE(F[0] == Catch::Approx(-1.0));
     REQUIRE(F[1] == Catch::Approx(0.0));
     REQUIRE(F[2] == Catch::Approx(0.0));
 }
@@ -379,9 +378,9 @@ TEST_CASE("InverseRadialForceFieldSpher - Custom constant", "[Fields][Class][Sph
     InverseRadialForceFieldSpher field(3.0);
     VectorN<Real, 3> x{2.0, 0.0, 0.0};  // r=2
     
-    // F = 3 * (-1/4, 0, 0) = (-0.75, 0, 0)
+    // F = 3 * (1/4, 0, 0) = (0.75, 0, 0)
     VectorN<Real, 3> F = field(x);
-    REQUIRE(F[0] == Catch::Approx(-0.75));
+    REQUIRE(F[0] == Catch::Approx(0.75));
     REQUIRE(F[1] == Catch::Approx(0.0));
     REQUIRE(F[2] == Catch::Approx(0.0));
 }
@@ -407,11 +406,7 @@ TEST_CASE("InverseRadialForceFieldSpher - Inverse square law", "[Fields][Class][
 ///////////////////////////////////////////////////////////////////////////////
 
 TEST_CASE("Fields - Force is negative gradient of potential", "[Fields][Physics]") {
-    // F = -∇Φ
-    // For Φ = 1/r in Cartesian: ∇Φ = -r/|r|³
-    // So F = -∇Φ = r/|r|³
-    // But InverseRadialPotentialForceFieldCart uses F = -r/|r|³ (attractive)
-    // This is F = ∇Φ (not -∇Φ), representing attractive force toward origin
+    // For Φ = 1/r in Cartesian: ∇Φ = -r/|r|³, so F = -∇Φ = r/|r|³
     
     VectorN<Real, 3> x{Real(2.0), Real(0.0), Real(0.0)};
     
@@ -423,11 +418,9 @@ TEST_CASE("Fields - Force is negative gradient of potential", "[Fields][Physics]
     Real phi_mh = InverseRadialPotentialFieldCart(xmh);
     Real dPhi_dx = (phi_ph - phi_mh) / (2 * h);
     
-    // Force field F = -r/|r|³ = gradient of Φ (attractive force)
     VectorN<Real, 3> F = InverseRadialPotentialForceFieldCart(x);
     
-    // The force field implementation gives F = ∇Φ (attractive toward origin)
-    REQUIRE(F[0] == Catch::Approx(dPhi_dx).epsilon(TOL(1e-4, 1e-2)));
+    REQUIRE(F[0] == Catch::Approx(-dPhi_dx).epsilon(TOL(1e-4, 1e-2)));
 }
 
 TEST_CASE("Fields - Spherical and Cartesian match at same point", "[Fields][Physics]") {

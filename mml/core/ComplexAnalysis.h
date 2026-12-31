@@ -151,7 +151,7 @@ namespace MML
 		{
 			// G7/K15 uses nonuniform nodes; the five-node dyadic Simpson test aliases harmonic four.
 			template<class Function>
-			ContourIntegrationResult Kronrod15(Function& function, Real a, Real b) {
+			IntegrationDetail::CellEstimate<Complex> Kronrod15(Function& function, Real a, Real b) {
 				const Real half = IntegrationDetail::HalfWidth(a, b);
 				const Real center = std::midpoint(a, b);
 				IntegrationDetail::ComplexSum kronrod, gauss;
@@ -174,7 +174,7 @@ namespace MML
 					add(center + offset, node);
 					add(center - offset, node);
 				}
-				return {kronrod.Value(), std::max(std::abs(kronrod.Value() - gauss.Value()), floor.Value()), 0, false};
+				return {kronrod.Value(), std::max(std::abs(kronrod.Value() - gauss.Value()), floor.Value()), floor.Value()};
 			}
 
 			template<class Function>
@@ -205,7 +205,7 @@ namespace MML
 				IntegrationDetail::RequireFinite(function(a), "Complex contour endpoint");
 				IntegrationDetail::RequireFinite(function(b), "Complex contour endpoint");
 				auto evaluate = [&](const Interval& interval) { return Kronrod15(function, interval[0], interval[1]); };
-				auto split = [](const Interval& interval) {
+				auto split = [](const Interval& interval, const auto&) {
 					const Real mid = std::midpoint(interval[0], interval[1]);
 					if (mid == interval[0] || mid == interval[1]) return std::vector<Interval>{};
 					return std::vector<Interval>{{interval[0], mid}, {mid, interval[1]}};
@@ -255,6 +255,15 @@ namespace MML
 				ValidatePoint(point);
 				if (!(std::abs(point - contour.center()) < contour.radius()))
 					throw ArgumentError("Cauchy's formula requires a point strictly inside the circle");
+			}
+
+			/// First step for f' on a circle. f can change over a distance like the radius, so a step made only
+			/// for |z| is far too long on a small circle: it jumps over the zeros and poles inside, and f' / f
+			/// looks like 0. Far from the origin the points have fewer digits, which asks for a longer step.
+			inline Real CountDerivativeStep(Complex z, Real radius) {
+				const Real distance = std::max(Real(1), std::abs(z) / radius);
+				const Real local = Derivation::NDer4_h * radius * std::pow(distance, Real(1) / Real(5));   // tol-ok: roundoff eps*|z|/h against truncation (h/radius)^4
+				return std::min(local, Derivation::Detail::ScaleStepComplex(Derivation::NDer4_h, z));
 			}
 
 			inline void CertifyInteger(IntegerContourResult& result, Real tolerance) {
@@ -414,7 +423,7 @@ namespace MML
 		}
 
 		static inline ContourIntegrationResult ResidueDetailed(const IComplexFunction& f, Complex z0,
-			Real radius = Real(0.1), Real tol = Precision::DefaultToleranceStrict) {
+			Real radius = Real(0.1), Real tol = Precision::ComplexAnalysisResidueTolerance) {
 			return ResidueDetailed(f, z0, radius, Detail::WithTolerance(tol));
 		}
 
@@ -424,12 +433,12 @@ namespace MML
 		}
 
 		static inline Complex Residue(const IComplexFunction& f, Complex z0, Real radius = Real(0.1),
-			Real tol = Precision::DefaultToleranceStrict) {
+			Real tol = Precision::ComplexAnalysisResidueTolerance) {
 			return Residue(f, z0, radius, Detail::WithTolerance(tol));
 		}
 
 		static inline ContourIntegrationResult ResidueSimplePoleDetailed(const IComplexFunction& f, Complex z0,
-			Real h = Precision::DefaultToleranceStrict, const ContourIntegrationConfig& config = {}) {
+			Real h, const ContourIntegrationConfig& config = {}) {
 			return IntegrationDetail::ExecuteIntegrationDetailed<ContourIntegrationResult>("ResidueSimplePole", config,
 				[&](auto& result) {
 					Detail::ValidateConfig(config);
@@ -456,8 +465,17 @@ namespace MML
 				});
 		}
 
-		static inline Complex ResidueSimplePole(const IComplexFunction& f, Complex z0, Real h = Precision::DefaultToleranceStrict) {
+		/// Default step: Precision::DefaultToleranceStrict * max(1, |z0|), so that z0 + h keeps its digits for a large z0.
+		static inline ContourIntegrationResult ResidueSimplePoleDetailed(const IComplexFunction& f, Complex z0) {
+			return ResidueSimplePoleDetailed(f, z0, Derivation::Detail::ScaleStepComplex(Precision::DefaultToleranceStrict, z0));
+		}
+
+		static inline Complex ResidueSimplePole(const IComplexFunction& f, Complex z0, Real h) {
 			return ResidueSimplePoleDetailed(f, z0, h).ValueOrThrow("ResidueSimplePole");
+		}
+
+		static inline Complex ResidueSimplePole(const IComplexFunction& f, Complex z0) {
+			return ResidueSimplePoleDetailed(f, z0).ValueOrThrow("ResidueSimplePole");
 		}
 
 		static inline IntegerContourResult WindingNumberDetailed(const CircleContour& contour, Complex z0,
@@ -508,11 +526,13 @@ namespace MML
 						if (value == Complex(0, 0)) throw NumericalMethodError("Argument-principle function is zero on the contour");
 						DerivativeConfig derivativeConfig;
 						derivativeConfig.estimate_error = true;
-						Real h = Derivation::Detail::ScaleStepComplex(Derivation::NDer4_h, z);
+						Real h = Detail::CountDerivativeStep(z, contour.radius());
 						for (int refinement = 0; refinement <= Precision::ComplexAnalysisDerivativeRefinements; ++refinement) {
 							const auto derivative = Derivation::NDer4ComplexDetailed(counted, z, h, derivativeConfig);
 							if (!MML::IsUsable(derivative.status)) throw NumericalMethodError(derivative.error_message);
-							const Real uncertainty = IntegrationDetail::Product({derivative.error, contour.radius()}, std::abs(value));
+							// The stencil points are rounded too, which matters when the circle is far from the origin.
+							const Real pointRounding = std::abs(derivative.value) * (Constants::Eps * std::abs(z) / h);
+							const Real uncertainty = IntegrationDetail::Product({derivative.error + pointRounding, contour.radius()}, std::abs(value));
 							if (uncertainty <= config.tolerance / 4) {
 								result.derivative_error_estimate = std::max(result.derivative_error_estimate, uncertainty);
 								return derivative.value / value;
@@ -531,7 +551,7 @@ namespace MML
 		}
 
 		static inline IntegerContourResult ArgumentPrincipleDetailed(const IComplexFunction& f, const CircleContour& contour,
-			Real tol = Precision::DefaultToleranceStrict) {
+			Real tol = Precision::ComplexAnalysisCountTolerance) {
 			return ArgumentPrincipleDetailed(f, contour, Detail::WithTolerance(tol));
 		}
 
@@ -541,7 +561,7 @@ namespace MML
 		}
 
 		static inline int ArgumentPrinciple(const IComplexFunction& f, const CircleContour& contour,
-			Real tol = Precision::DefaultToleranceStrict) {
+			Real tol = Precision::ComplexAnalysisCountTolerance) {
 			return ArgumentPrinciple(f, contour, Detail::WithTolerance(tol));
 		}
 
@@ -553,7 +573,7 @@ namespace MML
 		}
 
 		static inline IntegerContourResult CountZerosDetailed(const IComplexFunction& f, const CircleContour& contour,
-			Real tol = Precision::DefaultToleranceStrict) {
+			Real tol = Precision::ComplexAnalysisCountTolerance) {
 			return CountZerosDetailed(f, contour, Detail::WithTolerance(tol));
 		}
 
@@ -563,7 +583,7 @@ namespace MML
 		}
 
 		static inline int CountZeros(const IComplexFunction& f, const CircleContour& contour,
-			Real tol = Precision::DefaultToleranceStrict) {
+			Real tol = Precision::ComplexAnalysisCountTolerance) {
 			return CountZeros(f, contour, Detail::WithTolerance(tol));
 		}
 	}

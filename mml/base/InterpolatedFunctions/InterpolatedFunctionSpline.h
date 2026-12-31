@@ -367,7 +367,7 @@ namespace MML {
 			_d[0] = delta[0];
 			for (int k = 1; k < n - 1; k++)
 			{
-				if (delta[k - 1] * delta[k] <= 0.0)
+				if (!((delta[k - 1] > 0.0 && delta[k] > 0.0) || (delta[k - 1] < 0.0 && delta[k] < 0.0)))
 					_d[k] = 0.0;  // Different signs or zero — flat tangent
 				else
 					_d[k] = (delta[k - 1] + delta[k]) / MML::Real(2.0);

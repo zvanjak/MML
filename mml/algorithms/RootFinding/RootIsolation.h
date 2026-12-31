@@ -46,6 +46,7 @@ namespace MML::RootFinding {
 		Real estimate = 0.0;
 		Real residual = 0.0;
 		int sample_index = -1;
+		Real function_scale = 1.0; ///< Largest sampled |f|, at most 1: residual tolerances are relative to it
 	};
 
 	struct RootIsolationConfig {
@@ -138,6 +139,11 @@ namespace MML::RootFinding {
 			}
 		}
 
+		Real functionScale = 0;
+		for (const Real value : values)
+			if (std::isfinite(value)) functionScale = std::max(functionScale, std::abs(value));
+		functionScale = std::min(functionScale, Real(1));
+
 		std::vector<RootCandidate> rawCandidates;
 		for (int sampleIndex = 0; sampleIndex <= config.num_intervals; ++sampleIndex) {
 			const Real xCurrent = points[sampleIndex];
@@ -180,11 +186,13 @@ namespace MML::RootFinding {
 
 				RootCandidate candidate = RefineTangentCandidate(function,
 					points[sampleIndex - 1], points[sampleIndex + 1], sampleIndex, config);
-				if (candidate.residual <= config.tangent_tolerance)
+				if (candidate.residual <= config.tangent_tolerance * functionScale)
 					rawCandidates.push_back(candidate);
 			}
 		}
 
+		for (RootCandidate& candidate : rawCandidates)
+			candidate.function_scale = functionScale;
 		std::sort(rawCandidates.begin(), rawCandidates.end(),
 			[](const RootCandidate& left, const RootCandidate& right) {
 				return left.estimate < right.estimate;

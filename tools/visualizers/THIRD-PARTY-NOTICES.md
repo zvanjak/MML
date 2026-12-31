@@ -15,6 +15,8 @@ Component notice files:
 - `OpenGL-NOTICES.md` - OpenGL/GLU and platform graphics dependencies.
 - `Compiler-Runtime-NOTICES.md` - compiler and C/C++ runtime dependencies.
 - `ICU-LICENSE.md` - ICU libraries when bundled with Qt releases.
+- `Microsoft-DirectX-NOTICES.md` - Direct3D and DirectX shader compiler DLLs with the Windows Qt
+  programs; the full Microsoft terms are in `Microsoft-DirectX-Shader-Compiler-LICENSE.txt`.
 
 This clone-mode bundle is a convenience copy of the current visualizer executables. It must not be
 used as evidence that all public release notice obligations are complete. Public release artifacts

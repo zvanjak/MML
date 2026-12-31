@@ -25,13 +25,32 @@ namespace MML::detail {
 			<< ", iterations=" << result.iterations << ", residual=" << result.residual << '\n';
 	}
 
+	/// Allowed difference of mirrored entries: rounding noise of the largest finite entry.
+	template<typename Scalar>
+	inline Real SelfAdjointnessTolerance(const Matrix<Scalar>& matrix) {
+		Real largest = 0;
+		for (int row = 0; row < matrix.rows(); ++row)
+			for (int col = 0; col < matrix.cols(); ++col)
+				if (std::isfinite(static_cast<Real>(std::abs(matrix(row, col)))))
+					largest = std::max(largest, static_cast<Real>(std::abs(matrix(row, col))));
+		return Precision::EigenvalueRoundoff * largest;
+	}
+
+	/// Off-diagonal tolerance in the units of the matrix: absolute for ordinary matrices, and
+	/// relative to the largest entry when all entries are below 1, where an absolute one would
+	/// accept a small matrix as already diagonal.
+	inline Real SelfAdjointTolerance(Real tolerance, Real maxAbs) {
+		return maxAbs < Real(1) ? std::max(tolerance, std::numeric_limits<Real>::epsilon()) * maxAbs : tolerance;
+	}
+
 	inline void ValidateSymmetricInput(const Matrix<Real>& matrix) {
 		if (matrix.rows() != matrix.cols())
 			throw MatrixDimensionError("Symmetric eigensolver requires a square matrix", matrix.rows(), matrix.cols(), -1, -1);
+		const Real allowed = SelfAdjointnessTolerance(matrix);
 		for (int row = 0; row < matrix.rows(); ++row)
 			for (int col = row + 1; col < matrix.cols(); ++col)
 				if (std::isfinite(matrix(row, col)) && std::isfinite(matrix(col, row)) &&
-					std::abs(matrix(row, col) - matrix(col, row)) > PrecisionValues<Real>::EigenSolverZeroThreshold)
+					std::abs(matrix(row, col) - matrix(col, row)) > allowed)
 					throw MatrixDimensionError("Symmetric eigensolver requires symmetric input; use SolveSymmetricPart for explicit averaging",
 						matrix.rows(), matrix.cols(), -1, -1);
 	}
@@ -69,7 +88,7 @@ namespace MML::detail {
 			return 1;
 		const int safeExponent = std::numeric_limits<Real>::max_exponent / 2;
 		int exponent = 0;
-		std::frexp(maxAbs, &exponent); // maxAbs = m * 2^exponent, m in [0.5, 1)
+		static_cast<void>(std::frexp(maxAbs, &exponent)); // maxAbs = m * 2^exponent, m in [0.5, 1)
 		if (exponent > safeExponent || exponent < -safeExponent)
 			return std::ldexp(Real(1), exponent - 1); // entries of A/scale lie in [-2, 2]
 		return 1;

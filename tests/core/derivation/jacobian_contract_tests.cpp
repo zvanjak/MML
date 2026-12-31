@@ -172,7 +172,7 @@ TEST_CASE("Fourth-order Jacobians do not erase small differences behind equal hu
 	REQUIRE(step < std::numeric_limits<Real>::min());
 	REQUIRE(std::isfinite(magnitude));
 	int magnitudeExponent;
-	std::frexp(magnitude, &magnitudeExponent);
+	static_cast<void>(std::frexp(magnitude, &magnitudeExponent));
 	REQUIRE(std::scalbn(step, -magnitudeExponent) == Real(0));
 	int calls = 0;
 	const auto function = [&](const Vector<Real>& x) {
@@ -291,7 +291,8 @@ TEST_CASE("Jacobian component steps and relative ODE map steps keep legacy sampl
 	const Vector<Real> point{2, 3};
 	std::vector<Vector<Real>> samples;
 	const auto identity = [&](const Vector<Real>& x) { samples.push_back(x); return x; };
-	const Real automatic = std::pow(std::numeric_limits<Real>::epsilon(), Real(1) / 5);
+	// The automatic step is proportional to the size of the variable
+	const Real automatic = std::pow(std::numeric_limits<Real>::epsilon(), Real(1) / 5) * point[0];
 	Derivation::NDer4PartialDyn(identity, 0, 0, point);
 	REQUIRE(samples.size() == 4);
 	CHECK(samples[0][0] == point[0] + 2 * automatic);

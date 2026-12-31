@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 namespace MML {
@@ -41,6 +42,15 @@ namespace MML {
 		inline void RequireFinite(Real value, const char* message) {
 			if (!std::isfinite(value))
 				throw ODESolverError(message);
+		}
+
+		/// Make sure at least count work vectors of the given dimension exist; reuses matching storage.
+		inline void PrepareWorkspace(std::vector<Vector<Real>>& workspace, int count, int dimension) {
+			if (workspace.size() < static_cast<size_t>(count))
+				workspace.resize(count);
+			for (int i = 0; i < count; ++i)
+				if (workspace[i].size() != dimension)
+					workspace[i].resize(dimension);
 		}
 
 		inline void RequireVector(const Vector<Real>& values, int dimension, const char* message) {
@@ -69,12 +79,27 @@ namespace MML {
 			RequireVector(derivative, dimension, "Invalid ODE initial derivative");
 		}
 
-		inline Real RKErrorScale(Real state, Real derivative, Real step, Real candidate) {
+		/// Smallest error scale for the relative tolerance eps. It accepts absolute errors up to one
+		/// rounding unit of the largest component, or of 1 if that is smaller. Without it, a component
+		/// that rests at zero but receives the rounding noise of larger ones is resolved relative to that
+		/// noise, and the step size collapses.
+		inline Real ErrorScaleFloor(Real eps, const Vector<Real>& state, const Vector<Real>& candidate) {
+			Real largest = 0;
+			for (int i = 0; i < state.size(); ++i)
+				largest = std::max({largest, std::abs(state[i]), std::abs(candidate[i])});
+			const Real floor = std::numeric_limits<Real>::epsilon() / eps * std::min(largest, Real(1));
+			return std::isfinite(floor) ? floor : Real(0);
+		}
+
+		/// Keeps the scale of a state that is exactly zero positive
+		inline constexpr Real SmallestErrorScale = std::numeric_limits<Real>::min() / std::numeric_limits<Real>::epsilon(); // tol-ok: IEEE range boundary
+
+		inline Real RKErrorScale(Real state, Real derivative, Real step, Real candidate, Real floor = 0) {
 			RequireFinite(candidate, "Non-finite ODE candidate for error scaling");
-			const Real history = std::abs(state) + std::abs(step * derivative) + Precision::DivisionSafetyThreshold;
+			const Real history = std::abs(state) + std::abs(step * derivative) + SmallestErrorScale;
 			RequireFinite(history, "Non-finite ODE error scale");
 			// A stationary zero can grow at higher order than the Euler predictor.
-			return std::max(history, std::abs(candidate));
+			return std::max({history, std::abs(candidate), floor});
 		}
 
 		inline Real ErrorRatio(Real error, Real scale) {
@@ -242,6 +267,12 @@ namespace MML {
 			}
 			ODEStepperDetail::RequireVector(result, _xStart.size(), "Non-finite Hermite interpolated state");
 			return result;
+		}
+
+		/// Is t strictly between the two ends of the step?
+		bool isInside(Real t) const {
+			const Real theta = (t - _tStart) / _stepSize;
+			return _ready && theta > 0 && theta < 1;
 		}
 
 		void reset() { _ready = false; }

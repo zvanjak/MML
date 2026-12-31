@@ -255,11 +255,19 @@ namespace MML {
 						for (int i = 0; i < stepper.getLastRejectedSteps(); ++i)
 							solution.incrementRejectedSteps();
 					}
+					stats.totalFuncEvals += std::min(stepper.takeInterpolationEvaluations(),
+						std::numeric_limits<int>::max() - stats.totalFuncEvals);
 					stepper._functionEvaluationLimit = std::numeric_limits<int>::max();
 					stepper._stepAttemptLimit = std::numeric_limits<int>::max();
 				}
 			}
 		};
+
+		void CountInterpolationEvaluations() {
+			if constexpr (std::is_base_of_v<IAdaptiveStepper, Stepper>)
+				_stats.totalFuncEvals += std::min(_stepper.takeInterpolationEvaluations(),
+					std::numeric_limits<int>::max() - _stats.totalFuncEvals);
+		}
 
 		Real EstimateInitialStepBounded(Real t0, const Vector<Real>& x0, Real tEnd, Real eps, Real maxStepSize) {
 			ValidateIntegrationInputs(x0, t0, tEnd, eps, 0, 0, maxStepSize);
@@ -350,8 +358,13 @@ namespace MML {
 			}
 		}
 
+		/// The default lower limit of the step size follows short intervals; a limit set by the caller stands.
+		static Real SmallestStep(Real minStepSize, Real interval) {
+			return minStepSize == Precision::ODEMinStepSize ? minStepSize * std::min(Real(1), std::abs(interval)) : minStepSize;
+		}
 		static Real ValidateTimeAdvance(Real time, Real step, Real limit, Real direction) {
-			const Real next = time + step;
+			// A step cut to the remaining interval ends exactly at the limit; time + step can miss it by a rounding error
+			const Real next = step == limit - time ? limit : time + step;
 			if (!std::isfinite(next) || direction * (next - time) <= 0 || direction * (next - limit) > 0)
 				throw ODESolverError("Adaptive step cannot advance within the requested floating-point time interval");
 			return next;
@@ -456,7 +469,7 @@ namespace MML {
 						}
 					}
 
-					if (std::abs(h) < minStepSize && direction * (tEnd - t) > 0)
+					if (std::abs(h) < SmallestStep(minStepSize, tEnd - t0) && direction * (tEnd - t) > 0)
 						throw ODESolverError("Step size too small in ODEAdaptiveIntegrator");
 				}
 
@@ -524,7 +537,9 @@ namespace MML {
 			while (outputIdx < numPoints) {
 				Real tTarget = times[outputIdx];
 
-				h = direction * std::min(std::abs(h), std::abs(tTarget - t));
+				const Real proposed = std::abs(h);
+				h = direction * std::min(proposed, std::abs(tTarget - t));
+				const bool cutToTarget = std::abs(h) < proposed;
 				ValidateTimeAdvance(t, h, tTarget, direction);
 
 				Vector<Real> trial = x, trialDerivative = dxdt;
@@ -552,13 +567,14 @@ namespace MML {
 					}
 
 					t = tNew;
-					h = result.hNext;
+					// A step cut short by an output time says nothing against the step size planned before
+					h = cutToTarget ? direction * std::max(proposed, std::abs(result.hNext)) : result.hNext;
 				} else {
 					work.recordStep();
 					h = result.hNext;
 				}
 
-				if (std::abs(h) < minStepSize && direction * (tEnd - t) > 0) {
+				if (std::abs(h) < SmallestStep(minStepSize, tEnd - t0) && direction * (tEnd - t) > 0) {
 					throw ODESolverError("Step size too small in ODEAdaptiveIntegrator");
 				}
 			}

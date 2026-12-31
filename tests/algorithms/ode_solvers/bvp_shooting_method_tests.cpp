@@ -766,8 +766,11 @@ namespace MML::Tests::Algorithms::BVPShootingMethodTests
 		auto result = solver.solve(static_cast<MML::Real>(0.0), static_cast<MML::Real>(2.0), initCond, config);
 		
 		REQUIRE(result.converged);
-		REQUIRE_THAT(result.shootingParams[0], WithinRel(static_cast<MML::Real>(1.0), static_cast<MML::Real>(1e-4)));  // y'(0) = 1
-		REQUIRE_THAT(result.shootingParams[1], WithinRel(static_cast<MML::Real>(1.0), static_cast<MML::Real>(1e-4)));  // y''(0) = 1
+		// The solver stops when y(2) and y'(2) are right to its tolerance, relative to their sizes 5 and 3.
+		// That leaves c = d(y') - d(y)/2 an error of up to 5.5 tolerances, and b = d(y) - d(y') one of up to 8.
+		const Real paramTolerance = TOL(1e-7, 8e-4);
+		REQUIRE_THAT(result.shootingParams[0], WithinRel(static_cast<MML::Real>(1.0), paramTolerance));  // y'(0) = 1
+		REQUIRE_THAT(result.shootingParams[1], WithinRel(static_cast<MML::Real>(1.0), paramTolerance));  // y''(0) = 1
 		
 		// Verify final conditions
 		Vector<Real> finalState = result.solution.getXValuesAtEnd();

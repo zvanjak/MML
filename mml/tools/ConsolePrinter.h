@@ -22,8 +22,10 @@
 #include <sstream>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <tuple>
+#include <type_traits>
 #include <functional>
 #include <algorithm>
 #include <stdexcept>
@@ -163,6 +165,8 @@ namespace MML {
 				switch (c) {
 					case '\\': result += "\\\\"; break;
 					case '|':  result += "\\|";  break;
+					case '\n': result += "<br>"; break;
+					case '\r': break;
 					default:   result += c;       break;
 				}
 			}
@@ -612,18 +616,27 @@ namespace MML {
 
 		// TSV export
 		void exportTSV(std::ostream& os) const {
+			// Text is quoted as in CSV if it contains a tab, a quote or a line break
+			const auto cell = [&os](const auto& value) {
+				if constexpr (std::is_convertible_v<decltype(value), std::string_view>)
+					os << CsvUtils::Escape(std::string(std::string_view(value)), '\t');
+				else
+					os << value;
+			};
 			// Header
-			os << m_tagFormat.name();
+			cell(m_tagFormat.name());
 			for (const auto& fmt : m_columnFormats) {
-				os << "\t" << fmt.name();
+				os << "\t";
+				cell(fmt.name());
 			}
 			os << "\n";
 
 			// Data
 			for (size_t row = 0; row < m_data.size(); ++row) {
-				os << m_rowTags[row];
+				cell(m_rowTags[row]);
 				for (const auto& value : m_data[row]) {
-					os << "\t" << value;
+					os << "\t";
+					cell(value);
 				}
 				os << "\n";
 			}

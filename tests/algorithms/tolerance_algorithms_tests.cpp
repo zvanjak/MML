@@ -11,7 +11,6 @@
 #include <mml/base/Function.h>
 #include <mml/algorithms/RootFinding.h>
 #include <mml/algorithms/CurveFitting.h>
-#include <mml/algorithms/Optimization/LP/LPTypes.h>
 #include <mml/algorithms/Optimization/Multidim/MultidimTypes.h>
 #include <mml/algorithms/Optimization/Constraints/AugmentedLagrangian.h>
 #include <mml/algorithms/MatrixAlg/Subspaces.h>
@@ -31,11 +30,6 @@ namespace MML::Tests::Algorithms::ToleranceAlgorithmsTests
 
 		RootFinding::RootFindingConfig rc;
 		REQUIRE(rc.tolerance == Precision::EqualityTolerance);
-
-		Optimization::LPConfig lp;
-		REQUIRE(lp.tolerance == Precision::EqualityTolerance);
-		REQUIRE(lp.pivotTolerance == Precision::ZeroTolerance);
-		REQUIRE(lp.bigM == Precision::BigMPenalty);
 
 		Optimization::MultidimOptimizationConfig mo;
 		REQUIRE(mo.tolerance == Precision::OptimizationGradientTolerance);

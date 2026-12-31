@@ -98,6 +98,10 @@ namespace MML::Systems
 			Vector<Real> state = initialState;
 			Matrix<Real> frame = Matrix<Real>::Identity(dimension);
 			Vector<Real> sums(dimension, static_cast<MML::Real>(0.0));
+			Vector<Real> sumsAtHalfTime(dimension, static_cast<MML::Real>(0.0));
+			// A run of a single requested block has no second half to compare with.
+			const bool hasSecondHalf = totalTime > orthonormalizationInterval;
+			bool halfTimeRecorded = false;
 			Real time = static_cast<MML::Real>(0.0);
 			int orthonormalizations = 0;
 			Real blockInterval = std::min(orthonormalizationInterval, totalTime);
@@ -142,6 +146,10 @@ namespace MML::Systems
 						frame = std::move(trialFrame);
 						++orthonormalizations;
 						time = endTime;
+						if (hasSecondHalf && !halfTimeRecorded && time >= totalTime / 2 && time < totalTime) {
+							sumsAtHalfTime = sums;
+							halfTimeRecorded = true;
+						}
 						break;
 					}
 					if (refinements == Precision::LyapunovMaxQRRefinements)
@@ -165,7 +173,8 @@ namespace MML::Systems
 			result.sum = static_cast<MML::Real>(0.0);
 			for (int index = 0; index < dimension; ++index)
 				result.sum += result.exponents[index];
-			result.isChaotic = result.maxExponent > Precision::LyapunovChaosThreshold;
+			result.isChaotic = result.maxExponent > Precision::LyapunovChaosThreshold &&
+				(!halfTimeRecorded || KeepsGrowing(sums, sumsAtHalfTime));
 			result.kaplanYorkeDimension = ComputeKaplanYorkeDimension(result.exponents);
 			result.numOrthonormalizations = orthonormalizations;
 			result.totalTime = totalTime;
@@ -177,6 +186,17 @@ namespace MML::Systems
 		}
 
 	private:
+		/// The exponent estimate of regular motion is positive too: neighbouring solutions drift apart
+		/// like t, which gives ln(t)/t. In the second half of the run such a deviation only doubles
+		/// (t^p gives 2^p), whereas an exponential one keeps growing.
+		static bool KeepsGrowing(const Vector<Real>& sums, const Vector<Real>& sumsAtHalfTime)
+		{
+			for (int index = 0; index < sums.size(); ++index)
+				if (sums[index] - sumsAtHalfTime[index] > std::log(Precision::LyapunovChaosMinGrowth))
+					return true;
+			return false;
+		}
+
 		static Real IntegrationTolerance()
 		{
 			return std::max(Precision::ODEDefaultTolerance,
@@ -192,11 +212,15 @@ namespace MML::Systems
 				throw ArgumentError("IntegrateWithVariational: step size h must be positive");
 
 			const int dimension = system.getDim();
+			// The variational equations are linear, so the frame can be integrated in any unit. In this one the
+			// steppers' error floor equals 1, the length of the tangent vectors: noise in a zero component of the
+			// frame, such as that of a numerical Jacobian, is not resolved relative to itself.
+			const Real frameUnit = ODEStepperDetail::ErrorScaleFloor(IntegrationTolerance(), Vector<Real>{1}, Vector<Real>{1});
 			Vector<Real> augmented(dimension + dimension * dimension);
 			for (int row = 0; row < dimension; ++row) {
 				augmented[row] = state[row];
 				for (int column = 0; column < dimension; ++column)
-					augmented[dimension + row * dimension + column] = frame(row, column);
+					augmented[dimension + row * dimension + column] = frameUnit * frame(row, column);
 			}
 
 			VariationalSystem variational(system, functionEvaluations);
@@ -220,7 +244,7 @@ namespace MML::Systems
 			for (int row = 0; row < dimension; ++row) {
 				state[row] = finalState[row];
 				for (int column = 0; column < dimension; ++column)
-					frame(row, column) = finalState[dimension + row * dimension + column];
+					frame(row, column) = finalState[dimension + row * dimension + column] / frameUnit;
 			}
 			DynSysDetail::CheckState(state, dimension, "Continuous Lyapunov final trajectory");
 		}

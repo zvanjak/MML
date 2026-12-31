@@ -100,6 +100,39 @@ namespace MML {
 			Result() = default;
 		};
 
+	private:
+		/// Turn eigenvectors of the balanced matrix into unit eigenvectors of the original one.
+		static void UndoBalance(const Vector<Real>& balance, const std::vector<bool>& isComplexPair, Matrix<Real>& vectors) {
+			const int n = vectors.rows();
+			bool balanced = false;
+			for (int row = 0; row < n; ++row)
+				balanced = balanced || balance[row] != Real{1};
+			if (!balanced)
+				return;
+			for (int col = 0; col < n;) {
+				const int width = isComplexPair[col] && col + 1 < n ? 2 : 1;
+				// The largest exponent in the scaled column is taken out, so that nothing overflows
+				int largest = std::numeric_limits<int>::min(); // tol-ok: absent integer exponent, not a tolerance
+				for (int c = col; c < col + width; ++c)
+					for (int row = 0; row < n; ++row)
+						if (vectors(row, c) != Real{0} && std::isfinite(vectors(row, c)))
+							largest = std::max(largest, std::ilogb(vectors(row, c)) + std::ilogb(balance[row]));
+				if (largest != std::numeric_limits<int>::min()) { // tol-ok: absent integer exponent, not a tolerance
+					Real norm = 0;
+					for (int c = col; c < col + width; ++c)
+						for (int row = 0; row < n; ++row) {
+							vectors(row, c) = std::scalbn(vectors(row, c), std::ilogb(balance[row]) - largest);
+							norm = std::hypot(norm, vectors(row, c));
+						}
+					for (int c = col; c < col + width; ++c)
+						for (int row = 0; row < n; ++row)
+							vectors(row, c) /= norm;
+				}
+				col += width;
+			}
+		}
+
+	public:
 		/// Solve the complete eigenvalue problem for a general matrix.
 		///
 		/// @param A Input matrix (n x n)
@@ -152,16 +185,22 @@ namespace MML {
 			// QR shifts contain products and squared norms. Work in dimensionless units
 			// when that preserves normal precision; never erase or coarsen a small disconnected block.
 			Matrix<Real> working = A;
+			const Vector<Real> balance = BalanceMatrix(working);
+			const Matrix<Real> balanced = working;
+			matrixScale = 0;
+			for (int row = 0; row < n; ++row)
+				for (int col = 0; col < n; ++col)
+					matrixScale = std::max(matrixScale, std::abs(working(row, col)));
 			if (matrixScale > Real{0}) {
 				bool canNormalize = true;
 				for (int row = 0; row < n; ++row)
 					for (int col = 0; col < n; ++col) {
 						working(row, col) /= matrixScale;
-						if (A(row, col) != Real{0} && !std::isnormal(working(row, col)))
+						if (balanced(row, col) != Real{0} && !std::isnormal(working(row, col)))
 							canNormalize = false;
 					}
 				if (!canNormalize) {
-					working = A;
+					working = balanced;
 					matrixScale = 1;
 				}
 			} else {
@@ -192,13 +231,19 @@ namespace MML {
 			//   - otherwise apply one implicit double-shift step to [l, iHi] only, with exceptional
 			//     shifts after 10 and 20 fruitless iterations on the same eigenvalue.
 			const Real anorm = detail::HessenbergAbsNorm(H);
+			// An accepted subdiagonal entry e moves a badly conditioned eigenvalue by up to sqrt(e).
+			// The iteration converges quadratically, so rounding level costs only a step more.
+			const Real deflation = std::min(tol, std::numeric_limits<Real>::epsilon());
 			int iHi = n - 1;		// Bottom of the active region (everything below is converged)
 			int its = 0;			// Iterations spent on the current eigenvalue
 			int totalIter = 0;
 			bool allDeflated = true;
 
 			while (iHi >= 0) {
-				const int l = detail::FindUnreducedBlockStart(H, 0, iHi, tol, anorm);
+				// When the iteration stalls, rounding errors of the whole matrix keep an entry from getting
+				// smaller. Dropping it then changes the matrix no more than they do.
+				const Real negligible = its >= 10 ? deflation * anorm : Real(0);
+				const int l = detail::FindUnreducedBlockStart(H, 0, iHi, deflation, anorm, negligible);
 				if (l > 0)
 					H(l, l - 1) = static_cast<MML::Real>(0.0); // make the split exact for extraction / back-substitution
 
@@ -225,7 +270,7 @@ namespace MML {
 				const Real* shiftTrace = nullptr;
 				const Real* shiftProduct = nullptr;
 				Real exTrace = static_cast<MML::Real>(0.0), exProduct = static_cast<MML::Real>(0.0);
-				if (its == 10 || its == 20) {
+				if (its > 0 && its % 10 == 0) {
 					const Real s = std::abs(H(iHi, iHi - 1)) + std::abs(H(iHi - 1, iHi - 2));
 					const Real h = static_cast<MML::Real>(0.75) * s + H(iHi, iHi);
 					exTrace = static_cast<MML::Real>(2.0) * h;
@@ -271,6 +316,7 @@ namespace MML {
 			// Step 4: Compute eigenvectors (quasi-triangular back-substitution, then X = Q Y)
 			auto vecResult = detail::ComputeEigenvectorsFromSchur(H, Q, static_cast<MML::Real>(0.0));
 			result.eigenvectors = vecResult.vectors;
+			UndoBalance(balance, vecResult.isComplexPair, result.eigenvectors);
 			result.isComplexPair = vecResult.isComplexPair;
 
 			// Step 5: Residuals ||A v - λ v|| / ||v|| for every eigenpair (complex pairs included)

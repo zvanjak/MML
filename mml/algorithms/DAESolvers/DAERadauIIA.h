@@ -130,9 +130,8 @@ namespace MML {
 			if (!PrepareDAETrajectoryPoint(result, step)) break;
 
 			// Clamp step size to reach t_end exactly
-			const Real remaining = t_end - t;
-			const Real h_actual = direction * std::min(std::abs(h), std::abs(remaining));
-			const Real t_next = h_actual == remaining ? t_end : t + h_actual;
+			const DAETimeStep timeStep = LimitDAETimeStep(t, t_end, h, step - 1);
+			const Real h_actual = timeStep.h, t_next = timeStep.nextTime;
 			if (!ValidateDAETimeStep(t, t_next, result, "Radau IIA")) break;
 
 			Vector<Real> stageX(3 * diffDim), stageY(3 * algDim);

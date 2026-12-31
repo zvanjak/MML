@@ -186,16 +186,17 @@ TEST_CASE("Adaptive ND converges after subdivision and counts discarded parent w
 	CHECK(parent2.function_evaluations == calls2);
 	CHECK(parent3.function_evaluations == calls3);
 	calls2 = calls3 = 0;
-	const auto result2 = Integration::IntegrateAdaptive2DCore(function2, 0, 1, 0, 1, tolerance, 1, 1125);
-	const auto result3 = Integration::IntegrateAdaptive3DCore(function3, 0, 1, 0, 1, 0, 1, tolerance, 1, 30375);
+	const auto result2 = Integration::IntegrateAdaptive2DCore(function2, 0, 1, 0, 1, tolerance, 1, 675);
+	const auto result3 = Integration::IntegrateAdaptive3DCore(function3, 0, 1, 0, 1, 0, 1, tolerance, 1, 10125);
 	CHECK(result2.converged);
 	CHECK(result3.converged);
 	CHECK(result2.status == AlgorithmStatus::Success);
 	CHECK(result3.status == AlgorithmStatus::Success);
 	CHECK(result2.function_evaluations == calls2);
 	CHECK(result3.function_evaluations == calls3);
-	CHECK(calls2 == 1125);
-	CHECK(calls3 == 30375);
+	// Only the x axis is divided
+	CHECK(calls2 == 3 * 225);
+	CHECK(calls3 == 3 * 3375);
 	CHECK(result2.error_estimate <= tolerance);
 	CHECK(result3.error_estimate <= tolerance);
 	CHECK_THAT(result2.value, WithinAbs(expected, Precision::EqualityTolerance));
@@ -204,9 +205,9 @@ TEST_CASE("Adaptive ND converges after subdivision and counts discarded parent w
 
 TEST_CASE("Adaptive ND reserves complete subdivisions before exhausting budget", "[integration-contract]") {
 	int calls2 = 0, calls3 = 0;
-	const auto result2 = Integration::IntegrateAdaptive2DCore([&](Real x, Real) { ++calls2; return std::pow(x, 14); },
+	const auto result2 = Integration::IntegrateAdaptive2DCore([&](Real x, Real) { ++calls2; return std::pow(x, 20); },
 		0, 1, 0, 1, Real(1e-10), 5, 226);
-	const auto result3 = Integration::IntegrateAdaptive3DCore([&](Real x, Real, Real) { ++calls3; return std::pow(x, 14); },
+	const auto result3 = Integration::IntegrateAdaptive3DCore([&](Real x, Real, Real) { ++calls3; return std::pow(x, 20); },
 		0, 1, 0, 1, 0, 1, Real(1e-10), 5, 3376);
 	CHECK(calls2 <= 226);
 	CHECK(calls3 <= 3376);
@@ -218,8 +219,8 @@ TEST_CASE("Adaptive ND reserves complete subdivisions before exhausting budget",
 	CHECK(result3.status == AlgorithmStatus::ResourceLimitExceeded);
 	CHECK_FALSE(result2.converged);
 	CHECK_FALSE(result3.converged);
-	CHECK_THAT(result2.value, WithinAbs(Real(1) / 15, Precision::EqualityTolerance));
-	CHECK_THAT(result3.value, WithinAbs(Real(1) / 15, Precision::EqualityTolerance));
+	CHECK_THAT(result2.value, WithinAbs(Real(1) / 21, Precision::EqualityTolerance));
+	CHECK_THAT(result3.value, WithinAbs(Real(1) / 21, Precision::EqualityTolerance));
 	Integration::AdaptiveConfig3D config;
 	config.rule = Integration::GKRule::GK31;
 	CHECK_THROWS_AS(Integration::IntegrateAdaptive3DCore([](Real, Real, Real) { return Real(1); }, 0, 1, 0, 1, 0, 1, config),
@@ -343,12 +344,12 @@ TEST_CASE("Adaptive integration converted interruption retains whole-domain prog
 	int calls = 0;
 	const auto result = Integration::IntegrateAdaptive2DDetailed([&](Real x, Real) {
 		if (++calls == 226) throw NumericalMethodError("controlled child failure");
-		return std::pow(x, 14);
+		return std::pow(x, 20);
 	}, 0, 1, 0, 1, config, Real(1e-10), 2, 1125);
 	CHECK(result.status == AlgorithmStatus::NumericalInstability);
 	CHECK(result.function_evaluations == calls);
 	CHECK(calls == 226);
-	CHECK_THAT(result.value, WithinAbs(Real(1) / 15, Precision::EqualityTolerance));
+	CHECK_THAT(result.value, WithinAbs(Real(1) / 21, Precision::EqualityTolerance));
 	CHECK(result.error_estimated);
 	CHECK(std::isfinite(result.error_estimate));
 	CHECK_FALSE(result.converged);

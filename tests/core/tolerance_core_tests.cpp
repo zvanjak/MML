@@ -70,7 +70,7 @@ namespace MML::Tests::Core::ToleranceCoreTests
 	{
 		SparseSolvers::SolverConfig<Real> cfg;
 		REQUIRE(cfg.tolerance == Precision::IterativeSolverTolerance);
-		REQUIRE(cfg.absTolerance == Precision::RoundoffZeroThreshold);
+		REQUIRE(cfg.absTolerance == Real(0));
 
 		MonteCarloConfig mc;
 		REQUIRE(mc.target_error == Precision::MonteCarloTargetRelativeError);

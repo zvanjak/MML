@@ -121,6 +121,8 @@ namespace MML {
 			, _m1(m1)
 			, _m2(m2)
 			, _data(data) {
+			if (dim < 0 || m1 < 0 || m2 < 0)
+				throw MatrixDimensionError("BandDiagonalMatrix constructor: dimension and bandwidths cannot be negative", dim, dim, m1, m2);
 			if (data.rows() != dim || data.cols() != m1 + m2 + 1)
 				throw MatrixDimensionError("BandDiagonalMatrix constructor: data dimensions must be dim x (m1+m2+1)");
 		}
@@ -486,6 +488,7 @@ namespace MML {
 		/// @param precision Decimal precision for floating-point output.
 
 		void Print(std::ostream& stream, int width, int precision) const {
+			const PrintFormatting::StreamState state(stream);
 			stream << "Dim: " << _dim << std::endl;
 			for (int i = 0; i < _dim; i++) {
 				stream << "[ ";

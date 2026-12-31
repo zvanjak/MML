@@ -8,10 +8,10 @@
 // problems but requires more memory.
 //
 // Algorithm: Restarted GMRES(m) with modified Gram-Schmidt
-// 1. r₀ = M⁻¹(b - Ax₀)
+// 1. r₀ = b - Ax₀
 // 2. v₁ = r₀ / ||r₀||
 // 3. For j = 1, ..., m:
-//    a. w = M⁻¹ * A * vⱼ
+//    a. w = A * M⁻¹ * vⱼ
 //    b. For i = 1, ..., j:
 //       hᵢⱼ = (w, vᵢ)
 //       w = w - hᵢⱼ * vᵢ
@@ -20,8 +20,11 @@
 //    e. Apply Givens rotations to H
 //    f. Check convergence
 // 4. Solve Hy = g (upper triangular)
-// 5. x = x₀ + V * y
+// 5. x = x₀ + M⁻¹ * V * y
 // 6. If not converged, restart with new x₀ = x
+//
+// The preconditioner is on the right side, so the minimized residual is that of the system itself
+// and the iteration stops by the documented criterion.
 //
 // Memory: O(n * m) for basis vectors
 // Convergence: Guaranteed to converge in at most n iterations (without restart)
@@ -103,9 +106,6 @@ public:
 			Vector<T> w(n);
 			Vector<T> tmp(n);
 
-			preconditioner_->apply(b, tmp);
-			const T preconditionedBnorm = norm2(tmp);
-
 			int totalIter = 0;
 			T rnorm = T(0);
 
@@ -129,25 +129,14 @@ public:
 				if (totalIter >= config_.maxIterations)
 					break;
 
-				preconditioner_->apply(r, tmp);
-				const T preconditionedRnorm = norm2(tmp);
-				if (preconditionedRnorm == T(0)) {
-					result.status = AlgorithmStatus::NumericalInstability;
-					result.iterations_used = totalIter;
-					result.residualNorm = rnorm;
-					result.relativeResidual = rnorm / bnorm;
-					result.error_message = "GMRES breakdown: preconditioned residual is zero";
-					return result;
-				}
-
-				// v₁ = M⁻¹r / ||M⁻¹r||
+				// v₁ = r / ||r||
 				for (int i = 0; i < n; ++i) {
-					V[0][i] = tmp[i] / preconditionedRnorm;
+					V[0][i] = r[i] / rnorm;
 				}
 
-				// Initialize g = [||M⁻¹r||, 0, 0, ...]
+				// Initialize g = [||r||, 0, 0, ...]
 				std::fill(g.begin(), g.end(), T(0));
-				g[0] = preconditionedRnorm;
+				g[0] = rnorm;
 
 				// Reset Hessenberg matrix
 				for (auto& row : H) {
@@ -155,6 +144,7 @@ public:
 				}
 
 				int j;
+				bool singular = false;
 				for (j = 0; j < m && totalIter < config_.maxIterations; ++j) {
 					++totalIter;
 
@@ -162,9 +152,9 @@ public:
 						std::cout << "  j=" << j << ", m=" << m << "\n";
 					}
 
-					// Arnoldi step for the left-preconditioned operator M⁻¹A
-					tmp = A * V[j];
-					preconditioner_->apply(tmp, w);
+					// Arnoldi step for the right-preconditioned operator AM⁻¹
+					preconditioner_->apply(V[j], tmp);
+					w = A * tmp;
 					const T operatorVectorNorm = norm2(w);
 
 					// Modified Gram-Schmidt orthogonalization
@@ -187,7 +177,7 @@ public:
 
 					// Check for breakdown (H[j+1][j] ≈ 0 means Krylov subspace exhausted)
 					// This is "lucky breakdown" - exact solution lies in the current subspace
-					// Arnoldi acts on unit vectors; its scale belongs to M^-1 A, not the RHS.
+					// Arnoldi acts on unit vectors; its scale belongs to A M^-1, not the RHS.
 					const T breakdown_tol = PrecisionValues<T>::KrylovBreakdownThreshold * operatorVectorNorm;
 					if (H[j + 1][j] <= breakdown_tol) {
 						if (config_.verbose) {
@@ -206,17 +196,15 @@ public:
 						// Just ensure H[j+1][j] is exactly 0
 						H[j + 1][j] = T(0);
 
-						// Compute Givens for potentially small diagonal
-						// This handles case where H[j][j] might also be small
-						if (std::abs(H[j][j]) > breakdown_tol) {
-							cs[j] = T(1);
-							sn[j] = T(0);
-							// g[j+1] stays 0, no update needed
-						} else {
-							// Both H[j][j] and H[j+1][j] are near zero - degenerate case
-							cs[j] = T(1);
-							sn[j] = T(0);
+						if (!(std::abs(H[j][j]) > breakdown_tol)) {
+							// The new column is zero up to rounding, so the operator is singular. Leave the
+							// column out: dividing by H[j][j] would add a huge meaningless correction.
+							singular = true;
+							break;
 						}
+						cs[j] = T(1);
+						sn[j] = T(0);
+						// g[j+1] stays 0, no update needed
 
 						if (config_.verbose) {
 							std::cout << "  Lucky breakdown: including iteration j=" << j << "\n";
@@ -259,7 +247,7 @@ public:
 					this->reportProgress(totalIter, rnorm);
 
 					// Check convergence
-					if (this->checkConvergence(rnorm, preconditionedBnorm)) {
+					if (this->checkConvergence(rnorm, bnorm)) {
 						if (config_.verbose) {
 							std::cout << "  CONVERGED at j=" << j << ", rnorm=" << rnorm << "\n";
 						}
@@ -312,9 +300,14 @@ public:
 					std::cout << "]\n";
 				}
 
-				// Update solution: x = x + V * y
-				for (int i = 0; i < j; ++i) {
-					axpy(y[i], V[i], x);
+				// Update solution: x = x + M⁻¹ * (V * y)
+				if (j > 0) {
+					std::fill(w.begin(), w.end(), T(0));
+					for (int i = 0; i < j; ++i) {
+						axpy(y[i], V[i], w);
+					}
+					preconditioner_->apply(w, tmp);
+					axpy(T(1), tmp, x);
 				}
 
 				// Check convergence (true residual)
@@ -327,6 +320,14 @@ public:
 					result.residualNorm = rnorm;
 					result.relativeResidual = rnorm / bnorm;
 					result.error_message = "Converged";
+					return result;
+				}
+				if (singular) {
+					result.status = AlgorithmStatus::NumericalInstability;
+					result.iterations_used = totalIter;
+					result.residualNorm = rnorm;
+					result.relativeResidual = rnorm / bnorm;
+					result.error_message = "GMRES breakdown: the matrix or the preconditioner is singular";
 					return result;
 				}
 			}

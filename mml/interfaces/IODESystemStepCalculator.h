@@ -35,6 +35,8 @@
 
 #include <mml/base/Vector/Vector.h>
 
+#include <vector>
+
 namespace MML
 {
 	/**
@@ -76,6 +78,24 @@ namespace MML
 		virtual void calcStep(const IODESystem& odeSystem, 
 													const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt,
 													const Real h, Vector<Real>& xout, Vector<Real>& xerr) const = 0;
+
+		/**
+		 * @brief Compute a single step using work vectors owned by the caller.
+		 *
+		 * Gives the same result as calcStep(). Passing the same workspace to every step of a
+		 * solution avoids allocating work vectors per step. The calculator sizes the workspace
+		 * itself; its contents carry no information between calls. Do not share one workspace
+		 * between threads.
+		 *
+		 * The default ignores the workspace and calls calcStep(), so overriding it is optional.
+		 */
+		virtual void calcStepWithWorkspace(const IODESystem& odeSystem,
+													const Real t, const Vector<Real>& x_start, const Vector<Real>& dxdt,
+													const Real h, Vector<Real>& xout, Vector<Real>& xerr,
+													[[maybe_unused]] std::vector<Vector<Real>>& workspace) const
+		{
+			calcStep(odeSystem, t, x_start, dxdt, h, xout, xerr);
+		}
 	};
 }
 #endif

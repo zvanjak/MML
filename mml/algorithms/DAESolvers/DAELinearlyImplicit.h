@@ -113,11 +113,9 @@ namespace MML {
 		while (direction * (t_end - t) > 0 && step <= config.max_steps)
 		{
 			if (!PrepareDAETrajectoryPoint(result, step)) break;
-			Real h = direction * std::min(config.step_size, std::abs(t_end - t));
-			if (!ValidateDAETimeStep(t, t + h, result, "Linearly-implicit DAE")) break;
-			
-			if (std::abs(h) < config.step_size * Precision::MinimumStepRatio)
-				break;
+			const DAETimeStep timeStep = LimitDAETimeStep(t, t_end, direction * config.step_size, step - 1);
+			const Real h = timeStep.h, t_next = timeStep.nextTime;
+			if (!ValidateDAETimeStep(t, t_next, result, "Linearly-implicit DAE")) break;
 
 			// Evaluate f, g and Jacobians at current point
 			system.diffEqs(t, x, y, f_curr);
@@ -196,8 +194,8 @@ namespace MML {
 			// Second stage: corrector using updated function values
 			// Re-evaluate at the predictor point and do one more linear solve
 			// ================================================================
-			system.diffEqs(t + h, x_pred, y_pred, f_pred);
-			system.algConstraints(t + h, x_pred, y_pred, g_pred);
+			system.diffEqs(t_next, x_pred, y_pred, f_pred);
+			system.algConstraints(t_next, x_pred, y_pred, g_pred);
 			if (!IsFiniteDAEVector(f_pred) || !IsFiniteDAEVector(g_pred)) {
 				result.status = AlgorithmStatus::NumericalInstability;
 				result.failure_reason = DAEFailureReason::NonFiniteState;
@@ -245,7 +243,7 @@ namespace MML {
 				break;
 			}
 
-			system.algConstraints(t + h, x_pred, y_pred, g_pred);
+			system.algConstraints(t_next, x_pred, y_pred, g_pred);
 			const Real previousConstraintNorm = result.final_constraint_norm;
 			if (!ValidateAcceptedDAEState(x_pred, y_pred, g_pred, config, result, "Linearly-implicit step")) {
 				result.final_constraint_norm = previousConstraintNorm;
@@ -254,7 +252,7 @@ namespace MML {
 			}
 			x = x_pred;
 			y = y_pred;
-			t += h;
+			t = t_next;
 
 			result.solution.fillValues(step, t, x, y);
 			result.solution.incrementSuccessfulSteps();
@@ -266,7 +264,7 @@ namespace MML {
 		if (result.status != AlgorithmStatus::ResourceLimitExceeded)
 			result.solution.setFinalSize(step - 1);
 		result.total_steps = step - 1;
-		if (direction * (t_end - t) > DAETimeTolerance(t_end, config.step_size) && result.status == AlgorithmStatus::Success) {
+		if (direction * (t_end - t) > 0 && result.status == AlgorithmStatus::Success) {
 			result.status = AlgorithmStatus::MaxIterationsExceeded;
 			result.failure_reason = DAEFailureReason::MaxStepsExceeded;
 			result.error_message = "Maximum step count reached before t_end";

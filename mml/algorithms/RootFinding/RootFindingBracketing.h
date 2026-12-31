@@ -280,10 +280,10 @@ namespace MML {
 		///     std::cout << "Root: " << result.root << " (iterations: " << result.iterations_used << ")\n";
 		/// }
 		static RootFindingResult FindRootBisectionDetailed(const IRealFunction& func, Real x1, Real x2, 
-												   const RootFindingConfig& config) {
+												   const RootFindingConfig& userConfig) {
 			RootFindingResult result;
 			RootFindingResultFinalizer finalizer(result, "Bisection");
-			if (!IsValidConfig(config) || !AreValidEndpoints(x1, x2)) {
+			if (!IsValidConfig(userConfig) || !AreValidEndpoints(x1, x2)) {
 				result.status = AlgorithmStatus::InvalidInput;
 				result.error_message = "Invalid configuration or endpoints in FindRootBisection";
 				return result;
@@ -299,6 +299,7 @@ namespace MML {
 				result.error_message = "Non-finite function values in FindRootBisection";
 				return result;
 			}
+			const RootFindingConfig config = ScaleFunctionTolerance(userConfig, f, fmid);
 			if (AcceptEndpointRoot(result, config, x1, f, x2, fmid)) return result;
 
 			if (f == 0 || fmid == 0 || std::signbit(f) == std::signbit(fmid)) {
@@ -452,10 +453,10 @@ namespace MML {
 
 		/// Find root using false position method with configurable parameters.
 		static RootFindingResult FindRootFalsePositionDetailed(const IRealFunction& func, Real x1, Real x2,
-													   const RootFindingConfig& config) {
+													   const RootFindingConfig& userConfig) {
 			RootFindingResult result;
 			RootFindingResultFinalizer finalizer(result, "FalsePosition");
-			if (!IsValidConfig(config) || !AreValidEndpoints(x1, x2)) {
+			if (!IsValidConfig(userConfig) || !AreValidEndpoints(x1, x2)) {
 				result.status = AlgorithmStatus::InvalidInput;
 				result.error_message = "Invalid configuration or endpoints in FindRootFalsePosition";
 				return result;
@@ -468,6 +469,7 @@ namespace MML {
 				result.error_message = "Non-finite function values in FindRootFalsePosition";
 				return result;
 			}
+			const RootFindingConfig config = ScaleFunctionTolerance(userConfig, f1, f2);
 			if (AcceptEndpointRoot(result, config, x1, f1, x2, f2)) return result;
 			if (!Detail::HaveOppositeSigns(f1, f2)) {
 				result.status = AlgorithmStatus::InvalidInput;

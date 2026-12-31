@@ -206,14 +206,6 @@ runnable demo** in [src/docs_demos/docs_demos_cookbook.cpp](../src/docs_demos/do
     - [23.9 Compress smooth data with the DCT](#239-compress-smooth-data-with-the-dct)
     - [23.10 Analyze zero-boundary modes with the DST](#2310-analyze-zero-boundary-modes-with-the-dst)
 24. ✅ **[Graph algorithms](#recipe-24-graph-algorithms)**
-    - [24.1 Build, traverse, and inspect a graph](#241-build-traverse-and-inspect-a-graph)
-    - [24.2 Find the best route](#242-find-the-best-route)
-    - [24.3 Schedule dependent tasks and find the critical path](#243-schedule-dependent-tasks-and-find-the-critical-path)
-    - [24.4 Design the cheapest connected network](#244-design-the-cheapest-connected-network)
-    - [24.5 Find single points of failure](#245-find-single-points-of-failure)
-    - [24.6 Analyze cycles and strongly connected subsystems](#246-analyze-cycles-and-strongly-connected-subsystems)
-    - [24.7 Calculate maximum throughput and the bottleneck cut](#247-calculate-maximum-throughput-and-the-bottleneck-cut)
-    - [24.8 Assign jobs to workers](#248-assign-jobs-to-workers)
 25. ✅ **[DAE solvers](#recipe-25-dae-solvers)**
     - [25.1 Define and solve an index-1 DAE](#251-define-and-solve-an-index-1-dae)
     - [25.2 Compute consistent initial algebraic variables](#252-compute-consistent-initial-algebraic-variables)
@@ -853,7 +845,7 @@ MML separates scalar one-dimensional minimization, multidimensional unconstraine
 minimization, and dense linear programming. Use `<mml/algorithms/Optimization/Optimization.h>`
 for golden section and Brent, `<mml/algorithms/Optimization/OptimizationMultidim.h>` for
 Powell, Nelder-Mead, and quasi-Newton methods, and
-`<mml/algorithms/Optimization/LinearProgramming.h>` for simplex-based LP models.
+MML-Packages `<mml_ext/algorithms/Optimization/LinearProgramming.h>` for simplex-based LP models.
 
 ### 5.1 Real function — golden section and Brent
 
@@ -931,52 +923,15 @@ available and reasonably accurate.
 
 ### 5.3 Linear programming example
 
-**Problem:** choose production amounts for two products to maximize profit subject to resource
-constraints. Variables are nonnegative by default.
-
-**Setup**
-
-```cpp
-#include <mml/algorithms/Optimization/LinearProgramming.h>
-
-Optimization::LinearProgram lp(2, "ProductionPlan");
-lp.SetVariableNames({ "standard", "premium" });
-lp.SetObjective({ 40.0, 30.0 }, Optimization::LPObjective::Maximize);
-
-lp.AddConstraint({ 2.0, 1.0 }, Optimization::LPConstraintType::LessEqual,
-                 100.0, "machine-hours");
-lp.AddConstraint({ 1.0, 1.0 }, Optimization::LPConstraintType::LessEqual,
-                 80.0, "assembly-hours");
-lp.AddConstraint({ 1.0, 0.0 }, Optimization::LPConstraintType::LessEqual,
-                 40.0, "standard-demand");
-```
-
-**Solve**
-
-```cpp
-Optimization::LinearProgrammingResult result = Optimization::SolveLP(lp);
-
-if (result.IsOptimal()) {
-    Real standard = result.x[0];
-    Real premium = result.x[1];
-    Real profit = result.objectiveValue;
-}
-```
-
-For this model the optimum is 20 standard units and 60 premium units, with profit 2600. Slack
-values, dual values, and reduced costs are available on `LinearProgrammingResult` for diagnostics.
+Moved to MML-Packages `docs/mml_ext/LinearProgrammingCookbook.md` with its runnable demo.
 
 **Notes**
 
 - Bracketing matters for one-dimensional minimization; it identifies the local minimum that
   golden section and Brent will refine.
 - Multidimensional methods return `xmin`, `fmin`, iteration counts, and convergence status.
-- Dense LP examples are small by design; large production LPs usually need sparse/revised
-  simplex tooling.
 - Runnable version: `Cookbook_Recipe05_Optimization()` in
   [docs_demos_cookbook.cpp](../src/docs_demos/docs_demos_cookbook.cpp).
-
----
 
 ## Recipe 6: Solving differential equations
 
@@ -2806,32 +2761,8 @@ over the requested parameter interval.
 
 ### 15.4 Compute a Frenet frame
 
-**Problem:** compute the moving trihedron of a 3D curve: tangent $T$, principal normal $N$, and
-binormal $B$.
-
-**Setup**
-
-```cpp
-#include <mml/core/DifferentialGeometry/Frames.h>
-
-Curves::HelixCurve helix(1.5, 0.4);
-Real t = 1.0;
-```
-
-**Solve**
-
-```cpp
-Vector3Cartesian tangent, normal, binormal;
-helix.getMovingTrihedron(t, tangent, normal, binormal);
-
-auto frame = DifferentialGeometry::ComputeFrenetFrame<3>(helix, t);
-Real speed = frame.speed;
-Real curvature = frame.curvature;
-```
-
-`getMovingTrihedron` is the curve-class convenience API. `ComputeFrenetFrame` works from the
-generic `IParametricCurve<N>` interface and also reports speed and curvature. Avoid points where
-curve speed is zero; the Frenet frame is undefined at singular parameters.
+This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/GeometryCookbook.md`.
+Run either package docs app with `--geometry`.
 
 ### 15.5 Inspect surface normals and curvatures
 
@@ -2864,8 +2795,8 @@ Real helicoidH = helicoid.MeanCurvature(1.0, 0.7);
 ```
 
 Gaussian curvature is intrinsic. Mean curvature depends on the embedding and normal convention.
-For the current MML surface convention, the sphere's Gaussian curvature is positive and its mean
-curvature is negative with the normal orientation used by the implementation.
+Mean and principal curvatures are positive where a surface bends away from its normal, so both the
+Gaussian and the mean curvature of the sphere are positive (since version 2.1).
 
 ### 15.6 Calculate first and second fundamental forms
 
@@ -3625,87 +3556,8 @@ Tensor4<3> riemann = g.GetRiemannCurvatureTensor(pos);
 
 ## Recipe 22: Differential geometry and geodesics
 
-> **The "coordinates to curvature" thread, finale** — Recipe 21 showed that spherical
-> coordinates only *pretended* to be curved. Now meet a space that is **truly** curved — the
-> surface of a sphere — and find out what "straight" and "parallel" mean when you live on it.
-
-### 22.1 The sphere's induced metric and the Theorema Egregium
-
-A 2D creature on a sphere of radius R can measure its world's metric — induced from the
-embedding — and from the metric *alone* compute the Gaussian curvature. It never needs to
-see the third dimension (Gauss's **Theorema Egregium**):
-
-```cpp
-#include <mml/algorithms/Geodesic.h>     // brings InducedMetric2D + geodesic integrators
-
-Surfaces::Sphere sphere(2.0);            // R = 2, parametrized by (theta, phi)
-DifferentialGeometry::InducedMetric2D g(sphere);
-
-VectorN<Real, 2> pos{ Constants::PI / 3, 0.5 };    // theta = 60 deg
-Tensor2<2> g_ij = g(pos);                // diag(R^2, R^2 sin^2 theta) = diag(4, 3)
-
-Real K = DifferentialGeometry::GaussianCurvatureIntrinsic(g, pos);
-// K = 0.24989  (exact 1/R^2 = 0.25) - real curvature, no coordinates can remove it
-```
-
-### 22.2 Geodesics: the great circles
-
-A geodesic is the straightest possible path — d²qⁱ/dλ² = −Γⁱⱼₖ q̇ʲq̇ᵏ, integrated by
-`IntegrateGeodesicFixedStep`. Launch from the equator of a unit sphere heading north-east at
-unit speed; the path is a great circle, and after arc length 2π it must come home:
-
-```cpp
-Surfaces::Sphere sphere(1.0);
-DifferentialGeometry::InducedMetric2D metric(sphere);
-
-VectorN<Real, 2> pos0{ Constants::PI / 2, 0.0 };               // on the equator
-VectorN<Real, 2> vel0{ -1.0 / std::sqrt(2.0), 1.0 / std::sqrt(2.0) };  // NE, |v|_g = 1
-
-auto sol = IntegrateGeodesicFixedStep<2>(metric, pos0, vel0, 0.0, 2 * Constants::PI, 2000);
-
-auto end = sol.getXValuesAtEnd();        // (theta, phi, vtheta, vphi)
-// theta = 1.5707960 (pi/2), phi = 6.2831854 (2 pi): back at the start point
-// |v|_g^2 = 1.0000001: geodesics preserve speed - this is why planes fly great circles
-```
-
-### 22.3 Finale — holonomy: parallel transport remembers curvature
-
-Carry a vector around the 60° latitude circle, keeping it as parallel as the surface allows
-(`IntegrateParallelTransportFixedStep`). On a flat sheet it would come home unchanged. On
-the sphere it comes home **rotated** — by exactly the curvature enclosed (Gauss-Bonnet:
-α = K × cap area = 2π(1 − cos 60°) = **π**):
-
-```cpp
-const Real theta0 = Constants::PI / 3;             // the 60-deg colatitude circle
-ParametricCurveFromStdFunc<2> latitude(std::function<VectorN<Real, 2>(Real)>(
-    [theta0](Real t) { return VectorN<Real, 2>{ theta0, t }; }));
-
-VectorN<Real, 2> V0{ 1.0, 0.0 };                   // unit vector pointing south
-
-auto sol = IntegrateParallelTransportFixedStep<2>(metric, latitude, V0, 0.0, 2 * Constants::PI, 2000);
-auto Vend = sol.getXValuesAtEnd();
-// Vend = (-1.0000000, -0.0000000): the vector came home ANTIPARALLEL
-
-// measure the rotation angle with the metric inner product:
-// cos(angle) = g(V0, Vend) / (|V0| |Vend|)  ->  angle = 3.14159262  (= pi, Gauss-Bonnet)
-```
-
-The vector was never rotated locally — every step kept it maximally parallel. The rotation
-is the curvature of the enclosed cap, made visible. *This* is the difference between
-Recipe 21.4's flat space in curvy coordinates and a genuinely curved world.
-
-**Notes**
-
-- `InducedMetric2D` works for any `Surfaces::ISurfaceCartesian` (torus, Möbius strip, ...);
-  `IntegrateSurfaceGeodesicFixedStep` is the one-call convenience for surfaces.
-- Avoid coordinate singularities of the parametrization (the sphere's poles): Christoffel
-  symbols blow up there even though the surface itself is perfectly regular.
-- The same `GeodesicEquationSystem` machinery works for any `MetricTensorField<N>` — including
-  Lorentzian metrics (`MetricTensorMinkowski`), where geodesics are free-fall world lines.
-- Runnable version: `Cookbook_Recipe22_DifferentialGeometry()` in
-  [docs_demos_cookbook.cpp](../src/docs_demos/docs_demos_cookbook.cpp).
-
----
+This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/GeometryCookbook.md`.
+Run either package docs app with `--geometry`.
 
 ## Recipe 23: Fourier algorithms
 
@@ -3947,190 +3799,9 @@ uses an orthonormal sine basis and is its own inverse, matching homogeneous Diri
 
 ## Recipe 24: Graph algorithms
 
-`Graph<V,E>` in `<mml/base/Graph.h>` stores optional vertex payloads and edge weights in an
-adjacency list. The aggregate `<mml/algorithms/GraphAlg.h>` provides traversal, paths, structure,
-spanning-tree, flow, cut, and matching algorithms. Vertices are addressed by zero-based indices.
-
-### 24.1 Build, traverse, and inspect a graph
-
-**Problem:** discover which machines are reachable in a network containing three disconnected
-regions.
-
-```cpp
-#include <mml/algorithms/GraphAlg.h>
-
-Graph<std::string> network(Graph<std::string>::Type::Undirected);
-for (const char* name : { "A", "B", "C", "D", "E", "F" })
-    network.addVertex(name);
-network.addEdge(0, 1);
-network.addEdge(1, 2);
-network.addEdge(0, 2);
-network.addEdge(3, 4);
-
-auto bfs = BFS(network, 0);                   // visit order A, B, C
-auto dfs = DFS(network, 0);                   // depth-first traversal tree
-auto components = ConnectedComponents(network); // 3 components
-```
-
-BFS distances are edge counts and its parent array reconstructs minimum-hop paths. DFS is useful
-for structural exploration. Both visit only the component reachable from the chosen start.
-
-### 24.2 Find the best route
-
-**Problem:** compare “fewest road segments” with “shortest total distance” between a depot and
-harbor. An A* heuristic uses straight-line coordinates to guide the weighted search.
-
-```cpp
-Graph<std::string> roads(Graph<std::string>::Type::Undirected);
-for (const char* name : { "Depot", "Museum", "Park", "Station", "Harbor" })
-    roads.addVertex(name);
-roads.addEdge(0, 1, 2.0); roads.addEdge(0, 2, 4.0);
-roads.addEdge(1, 2, 1.0); roads.addEdge(1, 3, 5.0);
-roads.addEdge(2, 3, 1.5); roads.addEdge(3, 4, 2.0);
-roads.addEdge(2, 4, 6.0);
-
-auto hops = ShortestPathUnweighted(roads, 0, 4); // Depot -> Park -> Harbor
-auto route = DijkstraPath(roads, 0, 4);           // weight 6.5
-
-std::vector<Vec3Cart> position{{0,0,0}, {2,0,0}, {2,1,0}, {3,2,0}, {5,2,0}};
-auto heuristic = [&](size_t v, size_t target) {
-    return (position[target] - position[v]).NormL2();
-};
-auto guided = AStarPath(roads, 0, 4, heuristic);
-```
-
-Dijkstra and A* require nonnegative weights. A* remains optimal only when its heuristic never
-overestimates the remaining cost. Use Bellman–Ford for negative edges and negative-cycle detection.
-
-### 24.3 Schedule dependent tasks and find the critical path
-
-**Problem:** order tasks subject to prerequisites and identify the dependency chain that determines
-the earliest completion time.
-
-```cpp
-Graph<std::string> project(Graph<std::string>::Type::Directed);
-for (const char* task : { "Start", "Design", "Procure", "Build", "Test", "Deploy" })
-    project.addVertex(task);
-project.addEdge(0, 1, 3.0); project.addEdge(0, 2, 2.0);
-project.addEdge(1, 3, 5.0); project.addEdge(2, 3, 4.0);
-project.addEdge(3, 4, 2.0); project.addEdge(4, 5, 1.0);
-
-auto order = TopologicalSort(project);
-auto critical = LongestPathDAG(project, 0);
-auto criticalPath = critical.pathTo(5); // Start, Design, Build, Test, Deploy
-// critical.distance[5] = 11
-```
-
-Topological order is generally not unique. `TopologicalSort` and `LongestPathDAG` report cycle
-failure instead of returning a misleading schedule; `FindCycle` extracts an example cycle.
-
-### 24.4 Design the cheapest connected network
-
-**Problem:** connect five sites using the minimum total cable length.
-
-```cpp
-Graph<std::string> sites(Graph<std::string>::Type::Undirected);
-for (const char* site : { "A", "B", "C", "D", "E" }) sites.addVertex(site);
-sites.addEdge(0,1,4); sites.addEdge(0,2,2); sites.addEdge(1,2,1);
-sites.addEdge(1,3,5); sites.addEdge(2,3,8); sites.addEdge(2,4,10);
-sites.addEdge(3,4,2);
-
-auto kruskal = Kruskal(sites);
-auto prim = Prim(sites);
-// Both return 4 edges with total weight 10
-```
-
-An MST minimizes total network cost, not the route between every pair. A disconnected input returns
-a minimum spanning forest with `isComplete == false` and `DisconnectedGraph` status.
-
-### 24.5 Find single points of failure
-
-**Problem:** identify routers and links whose removal disconnects a network.
-
-```cpp
-Graph<std::string> routers(Graph<std::string>::Type::Undirected);
-for (const char* name : { "A", "B", "C", "D", "E", "F" }) routers.addVertex(name);
-routers.addEdge(0,1); routers.addEdge(1,2); routers.addEdge(2,0); // triangle
-routers.addEdge(1,3);                                           // bridge
-routers.addEdge(3,4); routers.addEdge(4,5); routers.addEdge(5,3); // triangle
-
-auto resilience = UndirectedConnectivity(routers);
-// articulationPoints = {1,3}; bridges = {{1,3}}; 3 biconnected regions
-```
-
-Articulation points are critical vertices; bridges are critical links. Inside a biconnected
-component no single vertex failure disconnects the remaining vertices.
-
-### 24.6 Analyze cycles and strongly connected subsystems
-
-**Problem:** find circular dependencies and groups of services that can all reach one another.
-
-```cpp
-Graph<std::string> services(Graph<std::string>::Type::Directed);
-for (const char* name : { "API", "Auth", "Users", "Billing", "Email", "Audit" })
-    services.addVertex(name);
-services.addEdge(0,1); services.addEdge(1,2); services.addEdge(2,0);
-services.addEdge(2,3); services.addEdge(3,4); services.addEdge(4,3);
-services.addEdge(4,5);
-
-auto cycle = FindCycle(services);                    // API -> Auth -> Users -> API
-auto scc = StronglyConnectedComponents(services);    // 3 SCCs
-auto condensation = CondensationDAG(services);       // acyclic component graph
-```
-
-Collapsing each strongly connected component produces a DAG, which is often the useful high-level
-view of a dependency, call, or state-transition graph.
-
-### 24.7 Calculate maximum throughput and the bottleneck cut
-
-**Problem:** find maximum pipe throughput and the saturated boundary that limits it.
-
-```cpp
-Graph<std::string> pipes(Graph<std::string>::Type::Directed);
-for (const char* name : { "Source", "A", "B", "C", "D", "Sink" })
-    pipes.addVertex(name);
-pipes.addEdge(0,1,16); pipes.addEdge(0,2,13); pipes.addEdge(1,2,10);
-pipes.addEdge(2,1,4);  pipes.addEdge(1,3,12); pipes.addEdge(2,4,14);
-pipes.addEdge(3,2,9);  pipes.addEdge(4,3,7);  pipes.addEdge(3,5,20);
-pipes.addEdge(4,5,4);
-
-auto flow = Dinic(pipes, 0, 5);
-// flow.maxFlow = 23; cutEdges is a minimum-capacity source/sink cut
-```
-
-Flow algorithms interpret weights as nonnegative capacities and require a directed graph. Dinic is
-the faster general choice; `EdmondsKarp` is a simpler alternative with the same result structure.
-
-### 24.8 Assign jobs to workers
-
-**Problem:** assign as many workers as possible to compatible jobs, with each worker and job used
-at most once.
-
-```cpp
-Graph<std::string> assignments(Graph<std::string>::Type::Undirected);
-for (const char* name : { "Ana", "Bo", "Cy", "Weld", "Inspect", "Pack" })
-    assignments.addVertex(name);
-assignments.addEdge(0,3); assignments.addEdge(0,4);
-assignments.addEdge(1,3); assignments.addEdge(1,5);
-assignments.addEdge(2,4); assignments.addEdge(2,5);
-
-auto matching = HopcroftKarp(assignments, std::vector<size_t>{0,1,2});
-// cardinality = 3: every worker receives a compatible job
-```
-
-The explicit partition removes ambiguity about which vertices represent workers. Every edge must
-cross the bipartition; invalid same-side edges return `GraphTypeMismatch`.
-
-**Notes**
-
-- Undirected edges appear in both adjacency lists but `numEdges()` counts each edge once.
-- Duplicate edges and disallowed self-loops throw; self-loops can be enabled at construction.
-- Check `succeeded()`, `graphStatus`, and algorithm-specific flags such as `found`, `isDAG`, or
-  `isComplete` before consuming a result.
-- `toAdjacencyMatrix()`, `toLaplacianMatrix()`, and `toNormalizedLaplacian()` connect graph
-  structure to MML's matrix and eigensolver tools for later spectral analysis.
-- Runnable version: `Cookbook_Recipe24_GraphAlgorithms()` in
-  [docs_demos_cookbook.cpp](../src/docs_demos/docs_demos_cookbook.cpp).
+Moved without API changes to the private MML-Packages extension tree. See the
+[graph cookbook](../../MML-Packages-Private/docs/mml_ext/GraphCookbook.md)
+and run `MML_Ext_DocsApp --graphs` there.
 
 ---
 
@@ -4308,7 +3979,7 @@ event solver recomputes a consistent algebraic state before continuing; the fina
 This optional recipe and its six runnable examples moved to the private MML_Ext
 discrete algebra extension, alongside their implementation and tests.
 See [the algebra boundary](base/Algebra.md) for the new include/target and retained
-core Lie groups. Plain core MML does not provide the finite/discrete catalog.
+optional extension Lie groups. Plain core MML does not provide the finite/discrete catalog.
 
 ---
 
@@ -4490,171 +4161,7 @@ locally fast but guess-sensitive; Muller can naturally move through complex iter
 
 ## Recipe 30: Combinatorics and number theory
 
-Exact counting and enumeration live in `<mml/base/Combinatorics.h>`; runtime 64-bit integer
-number theory lives in `<mml/base/NumberTheory.h>`. Exact combinatorial values use `long long`
-and throw `DomainError` on overflow. Counting may be fast even when enumerating every object is not.
-
-### 30.1 Select a committee and assign roles
-
-**Problem:** choose a four-person committee from ten people, then assign three distinct roles
-(chair, secretary, treasurer) among its members.
-
-```cpp
-#include <mml/base/Combinatorics.h>
-
-const int people = 10;
-const int committeeSize = 4;
-long long committees = Combinatorics::BinomialCoefficient(people, committeeSize); // 210
-long long rolesPerCommittee = Combinatorics::FallingFactorial(committeeSize, 3);   // 24
-long long totalAssignments = committees * rolesPerCommittee;                      // 5040
-```
-
-Enumeration uses zero-based person indices and callback visitors:
-
-```cpp
-long long enumerated = 0;
-Combinatorics::ForEachCombination(people, committeeSize, [&](const std::vector<int>& committee) {
-    Combinatorics::ForEachPermutation(committeeSize, [&](const std::vector<int>& roleOrder) {
-        ++enumerated; // roleOrder[0..2] select committee positions for the three roles
-    });
-});
-// enumerated = 5040
-```
-
-Use counting before enumeration: it predicts whether exhaustive generation is affordable.
-
-### 30.2 Enumerate constrained resource allocations
-
-**Problem:** distribute 12 identical resource units among exactly three projects, where every
-project receives between 2 and 6 units. Project order does not matter.
-
-```cpp
-const int units = 12;
-long long allPartitions = Combinatorics::PartitionCount(units); // 77
-long long feasible = 0;
-
-Combinatorics::ForEachPartition(units, [&](const std::vector<int>& allocation) {
-    // Partitions arrive in non-increasing order.
-    if (allocation.size() == 3 && allocation.front() <= 6 && allocation.back() >= 2)
-        ++feasible;
-});
-// feasible = 5; first feasible partition is (6,4,2)
-```
-
-Integer partitions model allocations of indistinguishable units to unlabeled recipients. If project
-identity matters, each distinct ordering must also be counted or generated.
-
-### 30.3 Count ways to group labeled objects
-
-**Problem:** split eight distinct students into nonempty teams.
-
-```cpp
-const int students = 8;
-long long exactlyThreeUnlabeled = Combinatorics::StirlingSecond(students, 3); // 966
-long long exactlyThreeNamed = exactlyThreeUnlabeled
-    * Combinatorics::FallingFactorial(3, 3);                                  // 5796
-long long anyNumberOfTeams = Combinatorics::BellNumber(students);             // 4140
-```
-
-$S(n,k)$ counts partitions of $n$ labeled objects into exactly $k$ nonempty **unlabeled** blocks.
-Bell numbers sum over every possible nonempty block count. Multiplying by $k!$ labels the blocks.
-
-### 30.4 Analyze an integer through its prime structure
-
-**Problem:** factor an integer and derive arithmetic properties from its prime exponents.
-
-```cpp
-#include <mml/base/NumberTheory.h>
-
-const long long value = 360360;
-auto powers = NumberTheory::FactorizePowers(value);
-// 2^3 * 3^2 * 5 * 7 * 11 * 13
-
-long long divisors   = NumberTheory::DivisorCount(value);  // 192
-long long divisorSum = NumberTheory::DivisorSum(value);    // 1572480
-long long coprimes   = NumberTheory::EulerTotient(value);  // 69120
-int mobius           = NumberTheory::MobiusMu(value);      // 0 (not square-free)
-```
-
-The same factorizer handles large 64-bit composites:
-
-```cpp
-std::uint64_t n = 1000000007ull * 1000000009ull;
-bool prime = NumberTheory::IsPrime(n);       // false
-auto factors = NumberTheory::Factorize(n);  // the two original primes
-```
-
-`IsPrime` uses deterministic Miller–Rabin over the full unsigned 64-bit range; factorization uses
-Pollard rho and returns sorted factors with multiplicity.
-
-### 30.5 Educational RSA-style encryption
-
-**Problem:** connect primes, Euler's totient, modular inverse, and fast modular exponentiation in
-a complete encryption/decryption round trip.
-
-```cpp
-const std::uint64_t p = 61, q = 53;
-const std::uint64_t n = p * q;                         // 3233
-const long long phi = (p - 1) * (q - 1);              // 3120
-const std::uint64_t e = 17;
-const std::uint64_t d = NumberTheory::ModInverse(e, phi); // 2753
-
-const std::uint64_t message = 65;
-std::uint64_t encrypted = NumberTheory::ModPow(message, e, n); // 2790
-std::uint64_t decrypted = NumberTheory::ModPow(encrypted, d, n); // 65
-```
-
-This is an educational arithmetic demonstration, **not production cryptography**. Real RSA needs
-large securely generated primes, padding, side-channel resistance, key validation, and audited code.
-
-### 30.6 Synchronize repeating schedules with CRT
-
-**Problem:** find the first time satisfying three repeating phase constraints:
-$t\equiv2\pmod3$, $t\equiv3\pmod5$, and $t\equiv2\pmod7$.
-
-```cpp
-auto alignment = NumberTheory::ChineseRemainder({2, 3, 2}, {3, 5, 7});
-// t = 23 mod 105: first alignment at 23, then every 105 time units
-```
-
-Non-coprime periods are also supported when their constraints agree modulo their gcd:
-
-```cpp
-auto sharedCycles = NumberTheory::ChineseRemainder({1, 4}, {6, 9});
-// t = 13 mod 18
-
-long long x, y;
-long long g = NumberTheory::ExtendedGcd(6, 9, x, y);
-// g = 3 = 6*(-1) + 9*(1); residue difference 4-1 is divisible by 3
-```
-
-An inconsistent system such as $t\equiv0\pmod2$, $t\equiv1\pmod4$ throws `DomainError`.
-`ModInverse(a,m)` similarly requires $\gcd(a,m)=1$.
-
-**Notes**
-
-- `BinomialCoefficientReal` extends binomial range using floating-point log-gamma arithmetic; it is
-  not an exact replacement for overflowing integer counts.
-- Exact `long long` sequence limits (inclusive) are Fibonacci 92, Lucas 90, Catalan 35,
-  Bell 25, Euler zigzag 23, tangent 12, and partition count 405. The next index throws
-  `DomainError` before overflowing; Catalan 35 is 3116285494907301262. Stirling numbers
-  are checked per requested entry, not restricted to a global row cutoff: diagonal and
-  near-diagonal entries remain available in large rows. Multinomial totals are not
-  narrowed to `int`.
-- Enumeration callbacks expose every object and therefore inherit the combinatorial explosion.
-- `Factorize(0)` and `Factorize(1)` return empty lists. Multiplicative functions require
-  positive arguments. `NextPrime` throws `DomainError` if no larger prime fits `uint64_t`;
-  it never wraps to a small prime. `MulMod` and `ModPow` require a nonzero modulus,
-  while signed modular routines and CRT require positive moduli.
-- Signed gcd/LCM and extended gcd accept minimum-integer inputs, but throw `DomainError`
-  if their nonnegative result would be $2^{63}$. LCM, divisor sum, and the combined CRT
-  modulus must fit `long long`; residues are normalized without overflowing.
-- `Rational` supports the full signed numerator range, including `LLONG_MIN`, and a
-  positive `long long` denominator after reduction. A minimum-integer denominator is
-  accepted only when reduction produces a representable positive denominator. Arithmetic
-  cancels exactly before range checks, and comparisons are exact even when signed
-  cross-products would overflow, on compilers both with and without `__int128`.
-  An unrepresentable reduced result throws `DomainError`; a zero denominator/divisor
-  throws `DivisionByZeroError`.
-- Runnable version: `Cookbook_Recipe30_CombinatoricsAndNumberTheory()` in
-  [docs_demos_cookbook.cpp](../src/docs_demos/docs_demos_cookbook.cpp).
+This complete recipe, including every example and the educational RSA warning, moved to
+MML-Packages-Private [ExactArithmeticCookbook.md](../../MML-Packages-Private/docs/mml_ext/ExactArithmeticCookbook.md).
+Link `MML_Ext`; both package docs apps run all migrated examples with `--exact-arithmetic`.
+`ExactInteger.h` and `Functions::FactorialInt` remain in core.

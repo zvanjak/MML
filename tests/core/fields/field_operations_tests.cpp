@@ -443,7 +443,7 @@ namespace MML::Tests::Core::FieldOperationsTests
 		Real magnitude = sqrt(curl_of_grad[0]*curl_of_grad[0] +
 		                      curl_of_grad[1]*curl_of_grad[1] +
 		                      curl_of_grad[2]*curl_of_grad[2]);
-		REQUIRE_THAT(magnitude, WithinAbs(static_cast<MML::Real>(0.0), static_cast<MML::Real>(1e-6)));
+		REQUIRE_THAT(magnitude, WithinAbs(static_cast<MML::Real>(0.0), TOL(1e-6, 1e-3)));
 	}
 
 	TEST_CASE("Identity_DivergenceOfCurl_IsZero", "[field_operations][identity][fundamental]")

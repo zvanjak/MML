@@ -85,6 +85,10 @@ namespace {
 		}
 	};
 
+	template<class Stepper>
+	constexpr bool InterpolationUsesRHS = std::is_same_v<Stepper, CashKarp_Stepper>
+		|| std::is_same_v<Stepper, BulirschStoer_Stepper> || std::is_same_v<Stepper, BulirschStoerRational_Stepper>;
+
 	template<class Test>
 	void ForEachWorkStepper(Test test) {
 		test.template operator()<DormandPrince5_Stepper>("DP5", 6);
@@ -110,6 +114,7 @@ TEST_CASE("Adaptive direct steps count executed stages and dense setup but not s
 			Stepper stepper(system);
 			Vector<Real> state{0}, derivative{1};
 			const Real h = direction / 8;
+			int totalInterpolationCalls = 0;
 			for (int i = 0; i < 2; ++i) {
 				const int before = system.calls;
 				const auto result = stepper.doStep(i * h, state, derivative, h, Precision::ODEDefaultTolerance);
@@ -126,13 +131,17 @@ TEST_CASE("Adaptive direct steps count executed stages and dense setup but not s
 				const int beforeInterpolation = system.calls;
 				CHECK_THAT(stepper.interpolate((i + Real(0.5)) * h)[0],
 					WithinAbs((i + Real(0.5)) * h, Precision::EqualityTolerance));
-				CHECK(system.calls == beforeInterpolation);
+				// Cash-Karp and Bulirsch-Stoer recompute the state inside the step and count that work separately
+				const int interpolationCalls = stepper.takeInterpolationEvaluations();
+				CHECK(system.calls == beforeInterpolation + interpolationCalls);
+				totalInterpolationCalls += interpolationCalls;
 			}
 			CHECK_THROWS_AS(stepper.doStep(2 * h, state, derivative, 0, Precision::ODEDefaultTolerance), ODESolverError);
 			CHECK(stepper.getLastFunctionEvaluations() == 0);
 			CHECK(stepper.getLastAttemptedSteps() == 0);
 			CHECK(stepper.getLastRejectedSteps() == 0);
-			CHECK(system.calls == 2 * expectedCalls);
+			CHECK(system.calls == 2 * expectedCalls + totalInterpolationCalls);
+			CHECK((totalInterpolationCalls > 0) == InterpolationUsesRHS<Stepper>);
 		}
 	});
 }
@@ -176,7 +185,9 @@ TEST_CASE("Adaptive solve surfaces count startup estimation and every executed s
 					REQUIRE(accepted > 0);
 					CHECK(rejected == 0);
 					CHECK(evaluations == system.calls);
-					CHECK(evaluations == 1 + (automatic ? 2 : 0) + accepted * stepCalls);
+					const int stepEvaluations = 1 + (automatic ? 2 : 0) + accepted * stepCalls;
+					if (InterpolationUsesRHS<Stepper>) CHECK(evaluations >= stepEvaluations);
+					else CHECK(evaluations == stepEvaluations);
 				}
 			}
 		}

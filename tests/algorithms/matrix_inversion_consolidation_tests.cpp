@@ -1,8 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include <mml/algorithms/MatrixAlg/MatrixInversion.h>
 #include <mml/algorithms/MatrixSingularity.h>
-#include <mml/core/DifferentialGeometry/Metric.h>
-#include <mml/base/DifferentialGeometry/FrameTags.h>
 
 using namespace MML;
 
@@ -45,20 +43,4 @@ TEST_CASE("Algorithm inversion validates shape finite input and leaves failed mu
 		Matrix<Real> scaled(2, 2, {2 * scale, 0, 0, scale});
 		REQUIRE((scaled * MatrixAlg::Inverse(scaled)).IsIdentity(Precision::LooseTolerance));
 	}
-}
-
-TEST_CASE("Relocated typed metric and inverse policy preserve their geometry contracts", "[MatrixInversion][metric]")
-{
-	MatrixNM<Real, 2, 2> matrix{2, 0, 0, 4};
-	const Metric<2, Cartesian2> metric(matrix);
-	REQUIRE(IsNearlyEqual(metric.contravariantComponents()(0, 0), Real(1) / 2));
-	REQUIRE(IsNearlyEqual(metric.contravariantComponents()(1, 1), Real(1) / 4));
-	const auto inverse = Singularity::InverseMatrix(matrix);
-	REQUIRE(IsNearlyEqual(inverse(1, 1), Real(1) / 4));
-	MatrixNM<Real, 2, 2> singular;
-	REQUIRE_THROWS_AS(Singularity::InverseMatrix(singular), SingularMatrixError);
-	const auto zeros = Singularity::InverseMatrix(singular, SingularityPolicy::ReturnZero);
-	for (int i = 0; i < 2; ++i)
-		for (int j = 0; j < 2; ++j)
-			REQUIRE(zeros(i, j) == 0);
 }

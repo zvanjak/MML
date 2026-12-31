@@ -216,24 +216,23 @@ TEST_CASE("EigenSolver - unrepresentable spectra never report successful zero re
         std::numeric_limits<Real>::quiet_NaN(), 0)));
 }
 
-TEST_CASE("EigenSolver - unsupported normalization ranges retain explicit failure payloads",
+TEST_CASE("EigenSolver - entries at both ends of the floating-point range are balanced",
           "[eigensolver][adversarial][hessenberg-scale-contract]")
 {
+    // A pure change of units of a matrix with the eigenvalues 4, -4 and 0
     Matrix<Real> matrix(3, 3);
     matrix(1, 0) = matrix(2, 0) = std::numeric_limits<Real>::max();
     matrix(0, 2) = 4 * std::numeric_limits<Real>::min();
     const auto direct = EigenSolver::Solve(matrix, 0);
-    CHECK_FALSE(direct.converged);
-    CHECK(direct.status == AlgorithmStatus::NumericalInstability);
-    CHECK_FALSE(HasEstimate(direct.maxResidual));
-    CHECK(direct.error_message.find("Hessenberg") != std::string::npos);
-    CHECK(direct.eigenvalues.size() == 3);
-    CHECK(direct.isComplexPair.size() == 3);
-    const auto canonical = MatrixAlg::Eigensystem(matrix, 0);
-    CHECK_FALSE(canonical.converged);
-    CHECK(canonical.status == AlgorithmStatus::NumericalInstability);
-    CHECK_FALSE(HasEstimate(canonical.maxResidual));
-    CHECK_FALSE(canonical.errorMessage.empty());
+    REQUIRE(direct.converged);
+    std::vector<Real> values(3);
+    for (int i = 0; i < 3; ++i) {
+        CHECK_FALSE(direct.isComplexPair[i]);
+        values[i] = direct.eigenvalues[i].real;
+    }
+    std::sort(values.begin(), values.end());
+    for (int i = 0; i < 3; ++i)
+        CHECK(std::abs(values[i] - 4 * (i - 1)) < TOL(1e-12, 1e-5));
 }
 
 TEST_CASE("EigenSolver - block upper triangular, dense block at the bottom (interior deflation)",
@@ -481,6 +480,9 @@ TEST_CASE("Schur building blocks - FindUnreducedBlockStart returns the LOWEST sp
     for (int i = 0; i < 6; i++)
         for (int j = 0; j < 6; j++)
             H(i, j) = (j >= i - 1) ? static_cast<MML::Real>(1.0) : static_cast<MML::Real>(0.0);
+    // Different diagonal entries: next to equal ones even 1e-14 changes the eigenvalues by about 1e-7.
+    for (int i = 0; i < 6; i++)
+        H(i, i) = static_cast<MML::Real>(i + 1);
     H(2, 1) = static_cast<MML::Real>(0.0);
     H(4, 3) = static_cast<MML::Real>(1e-14);
 

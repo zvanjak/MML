@@ -40,6 +40,9 @@ namespace MML::Optimization {
      * 4. Replace direction with largest decrease with new direction
      * 5. Repeat until convergence
      * 
+     * The directions can become nearly parallel, which hides the way down. Therefore convergence
+     * is reported only after another pass along the coordinate axes brings no improvement.
+     * 
      * This method is particularly effective when:
      * - Derivatives are not available
      * - Function is smooth and well-behaved
@@ -118,7 +121,31 @@ namespace MML::Optimization {
 				}
 			}
 			
+			return MinimizeAlongLines<N>(func, start, ximat,
+				[this](const IScalarFunction<N>& objective, VectorN<Real, N>& p, Real f, VectorN<Real, N>& xi) {
+					return LineMinimizer::MinimizeFrom(objective, p, f, xi, _ftol);
+				},
+				[](const VectorN<Real, N>&) { return true; });
+		}
+
+		/**
+         * @brief The method itself, for a given way to minimize along a line
+         * @param minimizeLine (objective, p, f, xi) -> new f; moves p, whose value is f, to the minimum
+         *                     along xi and sets xi to the displacement
+         * @param isAllowed Whether the objective may be evaluated at a point
+         */
+		template<int N, class MinimizeLine, class IsAllowed>
+		MultidimOptimizationResult MinimizeAlongLines(const IScalarFunction<N>& func, const VectorN<Real, N>& start,
+				Matrix<Real>& ximat, MinimizeLine minimizeLine, IsAllowed isAllowed) {
+			_nfunc = 0;
 			const Real TINY = Precision::DivisionSafetyThreshold;
+			auto areAxes = [&ximat]() {
+				for (int i = 0; i < N; ++i)
+					for (int j = 0; j < N; ++j)
+						if (i != j && ximat(i, j) != 0)
+							return false;
+				return true;
+			};
 			ScalarFunctionFromStdFunc<N> countedObjective([&](const VectorN<Real, N>& point) {
 				if (_nfunc == std::numeric_limits<int>::max())
 					throw MultidimOptimizationError("Powell: function evaluation counter overflow");
@@ -148,7 +175,7 @@ namespace MML::Optimization {
 						xi[j] = ximat(j, i);
 
 					Real fptt = _fret;
-					_fret = LineMinimizer::Minimize(countedObjective, p, xi, _ftol);
+					_fret = minimizeLine(countedObjective, p, _fret, xi);
 
 					// Track direction with largest decrease
 					if (fptt - _fret > del) {
@@ -159,6 +186,15 @@ namespace MML::Optimization {
 
 				// Check convergence
 				if (2.0 * (fp - _fret) <= _ftol * (std::abs(fp) + std::abs(_fret)) + TINY) {
+					if (!areAxes()) {
+						// Look once more along the axes
+						for (int i = 0; i < N; ++i)
+							for (int j = 0; j < N; ++j)
+								ximat(i, j) = i == j ? MML::Real(1.0) : MML::Real(0.0);
+						for (int j = 0; j < N; ++j)
+							pt[j] = p[j];
+						continue;
+					}
 					Vector<Real> result(N);
 					for (int j = 0; j < N; ++j)
 						result[j] = p[j];
@@ -174,6 +210,8 @@ namespace MML::Optimization {
 					pt[j] = p[j];				 // Save current point
 				}
 
+				if (!isAllowed(ptt))
+					continue;
 				Real fptt = countedObjective(ptt);
 
 				if (fptt < fp) {
@@ -181,11 +219,13 @@ namespace MML::Optimization {
 
 					if (t < 0.0) {
 						// Replace direction ibig with new direction
-						_fret = LineMinimizer::Minimize(countedObjective, p, xi, _ftol);
+						_fret = minimizeLine(countedObjective, p, _fret, xi);
 
-						for (int j = 0; j < N; ++j) {
-							ximat(j, ibig - 1) = ximat(j, N - 1);
-							ximat(j, N - 1) = xi[j];
+						if (xi.NormL2() > 0) {
+							for (int j = 0; j < N; ++j) {
+								ximat(j, ibig - 1) = ximat(j, N - 1);
+								ximat(j, N - 1) = xi[j];
+							}
 						}
 					}
 				}

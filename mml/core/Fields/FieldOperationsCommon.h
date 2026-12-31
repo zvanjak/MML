@@ -25,10 +25,17 @@
 #include <mml/base/Tensor.h>
 
 #include <mml/core/Derivation.h>
+#include <mml/core/Derivation/AdaptiveDerivative.h>
 #include <mml/core/MetricTensor.h>
 #include <mml/MMLSingularityHandling.h>
 #include <mml/base/AlgorithmTypes.h>
+
+#include <array>
+#include <cmath>
+#include <limits>
+#include <optional>
 #include <type_traits>
+#include <utility>
 
 namespace MML
 {
@@ -43,7 +50,8 @@ namespace MML
 	/// differentiation, so derivative accuracy is the primary tunable parameter.
 	struct FieldOperationConfig : public EvaluationConfigBase {
 		/// Derivative order for internal numerical differentiation.
-		/// 0 = provider/default (NDer4), or 1, 2, 4, 6, 8.
+		/// 0 = exact derivatives if the field provides them, otherwise differences that find their own step.
+		/// 1, 2, 4, 6, 8 = stencil of this order with a fixed step: faster, but wrong close to a singularity.
 		/// Laplacians support only 0, 2, 4 (including their first partials).
 		int derivative_order = 0;
 	};
@@ -54,6 +62,10 @@ namespace MML
 
 	namespace FieldOperationDetail
 	{
+		using Derivation::AdaptivePartial;
+		using Derivation::AdaptiveSecondPartial;
+		using Derivation::FieldAxis;
+
 		template<typename Value>
 		void SetUnavailable(Value& value) {
 			if constexpr (std::is_arithmetic_v<Value>)
@@ -168,6 +180,19 @@ namespace MML
 			const FieldOperationConfig& _config;
 			int& _evaluations;
 			const IScalarDerivativeProvider<N>* _provider;
+			mutable std::optional<Real> _center;	// field at the point of the adaptive derivatives
+
+			Real Unchecked(const VectorN<Real, N>& p) const { ++_evaluations; return _source(p); }
+			bool IsAdaptive() const { return !_provider && _config.derivative_order == 0; }
+			Real Center(const VectorN<Real, N>& p) const {
+				if (!_center) _center = (*this)(p);
+				return *_center;
+			}
+			Real Accept(const Derivation::AdaptiveDerivativeResult<1>& derivative, Real& error) const {
+				CheckFinite(derivative.value, _config.check_finite);
+				error = derivative.error[0];
+				return derivative.value[0];
+			}
 		public:
 			mutable VectorN<Real, N> firstErrors{};
 			mutable MatrixNM<Real, N, N> secondErrors{};
@@ -193,6 +218,17 @@ namespace MML
 				CheckFinite(error, _config.check_finite);
 				return value;
 			}
+			/// All derivatives of one operation are taken at the same point.
+			Real Partial(const VectorN<Real, N>& p, const FieldAxis& axis) const {
+				if (!IsAdaptive()) return EvaluatePartial(p, axis.index);
+				if (_config.check_finite) static_cast<void>(Center(p));
+				return Accept(AdaptivePartial<N>([&](const auto& x) { return Unchecked(x); }, p, axis), firstErrors[axis.index]);
+			}
+			Real SecondPartial(const VectorN<Real, N>& p, const FieldAxis& axis) const {
+				if (!IsAdaptive()) return EvaluateSecondPartial(p, axis.index, axis.index);
+				return Accept(AdaptiveSecondPartial<N>([&](const auto& x) { return Unchecked(x); }, p, Center(p), axis),
+					secondErrors(axis.index, axis.index));
+			}
 			Real EvaluateSecondPartial(const VectorN<Real, N>& p, int a, int b) const override {
 				Real error = 0;
 				Real value;
@@ -214,6 +250,9 @@ namespace MML
 			const FieldOperationConfig& _config;
 			int& _evaluations;
 			const IVectorDerivativeProvider<N>* _provider;
+			mutable bool _centerChecked = false;
+
+			bool IsAdaptive() const { return !_provider && _config.derivative_order == 0; }
 		public:
 			mutable MatrixNM<Real, N, N> errors{};
 			VectorSampling(const IVectorFunction<N>& source, const VectorN<Real, N>& pos,
@@ -238,7 +277,54 @@ namespace MML
 				CheckFinite(error, _config.check_finite);
 				return value;
 			}
+			/// All derivatives of one operation are taken at the same point.
+			Real Partial(const VectorN<Real, N>& p, int component, const FieldAxis& axis) const {
+				if (!IsAdaptive()) return EvaluateComponentPartial(p, component, axis.index);
+				if (_config.check_finite && !_centerChecked) {
+					static_cast<void>((*this)(p));
+					_centerChecked = true;
+				}
+				const auto derivative = AdaptivePartial<N>([&](const auto& x) { ++_evaluations; return _source(x)[component]; }, p, axis);
+				CheckFinite(derivative.value, _config.check_finite);
+				errors(component, axis.index) = derivative.error[0];
+				return derivative.value[0];
+			}
 		};
+
+		/// Partial derivatives for the field operations: as configured for a Detailed operation, otherwise as in
+		/// Differential.
+		template<int N>
+		Real ScalarPartial(const IScalarFunction<N>& f, const VectorN<Real, N>& pos, const FieldAxis& axis) {
+			if (const auto* sampling = dynamic_cast<const ScalarSampling<N>*>(&f)) return sampling->Partial(pos, axis);
+			return Differential::ScalarPartial<N>(f, pos, axis);
+		}
+
+		template<int N>
+		Real ScalarSecondPartial(const IScalarFunction<N>& f, const VectorN<Real, N>& pos, const FieldAxis& axis) {
+			if (const auto* sampling = dynamic_cast<const ScalarSampling<N>*>(&f)) return sampling->SecondPartial(pos, axis);
+			return Differential::ScalarSecondPartial<N>(f, pos, axis);
+		}
+
+		template<int N>
+		Real VectorPartial(const IVectorFunction<N>& f, int component, const VectorN<Real, N>& pos, const FieldAxis& axis) {
+			if (const auto* sampling = dynamic_cast<const VectorSampling<N>*>(&f)) return sampling->Partial(pos, component, axis);
+			return Differential::VectorPartial<N>(f, component, pos, axis);
+		}
+
+		template<int N>
+		VectorN<Real, N> Partials(const IScalarFunction<N>& f, const VectorN<Real, N>& pos, const std::array<FieldAxis, N>& axes) {
+			if (dynamic_cast<const ScalarSampling<N>*>(&f)) {
+				VectorN<Real, N> result;
+				for (int i = 0; i < N; ++i) result[i] = ScalarPartial<N>(f, pos, axes[i]);
+				return result;
+			}
+			return Differential::ScalarGradient<N>(f, pos, axes);
+		}
+
+		template<int N>
+		VectorN<Real, N> CartesianPartials(const IScalarFunction<N>& f, const VectorN<Real, N>& pos) {
+			return Partials<N>(f, pos, FieldAxis::AllCartesian<N>(pos));
+		}
 	} // namespace FieldOperationDetail
 }
 

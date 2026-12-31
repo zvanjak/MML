@@ -58,41 +58,34 @@ namespace CompGeometry {
 				Real{1} + Precision::RoundoffZeroThreshold;
 		}
 
-		static void WelzlHelper(std::vector<Point2Cartesian>& points, std::vector<Point2Cartesian>& boundary, 
-		                        int n, Point2Cartesian& center, Real& radius, std::mt19937& rng) {
-			if (n == 0 || boundary.size() == 3) {
-				if (boundary.empty()) {
-					center = Point2Cartesian(0, 0);
-					radius = 0;
-				} else if (boundary.size() == 1) {
-					center = boundary[0];
-					radius = 0;
-				} else if (boundary.size() == 2) {
-					CircleFrom2Points(boundary[0], boundary[1], center, radius);
-				} else {
-					if (!CircleFrom3Points(boundary[0], boundary[1], boundary[2], center, radius)) {
-						const auto endpoints = std::minmax_element(boundary.begin(), boundary.end(), [](const auto& a, const auto& b) {
-							return a.X() < b.X() || (a.X() == b.X() && a.Y() < b.Y());
-						});
-						CircleFrom2Points(*endpoints.first, *endpoints.second, center, radius);
-					}
+		static void CircleThroughBoundary(const Point2Cartesian& p1, const Point2Cartesian& p2,
+		                                  const Point2Cartesian& p3, Point2Cartesian& center, Real& radius) {
+			if (CircleFrom3Points(p1, p2, p3, center, radius))
+				return;
+			const auto [first, last] = std::minmax({p1, p2, p3}, [](const auto& a, const auto& b) {
+				return a.X() < b.X() || (a.X() == b.X() && a.Y() < b.Y());
+			});
+			CircleFrom2Points(first, last, center, radius);
+		}
+
+		/// Welzl's algorithm as three nested passes over shuffled points. The recursive form
+		/// needs one stack frame per point.
+		static void EncloseShuffled(const std::vector<Point2Cartesian>& points, Point2Cartesian& center, Real& radius) {
+			center = points[0];
+			radius = 0;
+			for (std::size_t i = 1; i < points.size(); ++i) {
+				if (IsInsideCircle(points[i], center, radius)) continue;
+				// points[i] is on the boundary of the circle of the first i + 1 points
+				center = points[i];
+				radius = 0;
+				for (std::size_t j = 0; j < i; ++j) {
+					if (IsInsideCircle(points[j], center, radius)) continue;
+					CircleFrom2Points(points[i], points[j], center, radius);
+					for (std::size_t k = 0; k < j; ++k)
+						if (!IsInsideCircle(points[k], center, radius))
+							CircleThroughBoundary(points[i], points[j], points[k], center, radius);
 				}
-				return;
 			}
-
-			std::uniform_int_distribution<int> dist(0, n - 1);
-			int idx = dist(rng);
-			std::swap(points[idx], points[n - 1]);
-			Point2Cartesian p = points[n - 1];
-
-			WelzlHelper(points, boundary, n - 1, center, radius, rng);
-
-			if (IsInsideCircle(p, center, radius))
-				return;
-
-			boundary.push_back(p);
-			WelzlHelper(points, boundary, n - 1, center, radius, rng);
-			boundary.pop_back();
 		}
 
 		// ========================================================================
@@ -181,9 +174,7 @@ namespace CompGeometry {
 
 			Point2Cartesian center;
 			Real radius;
-			std::vector<Point2Cartesian> boundary;
-
-			WelzlHelper(points, boundary, n, center, radius, rng);
+			EncloseShuffled(points, center, radius);
 
 			// Enclose the represented points around the rounded center, including boundary roundoff.
 			for (const auto& point : points)

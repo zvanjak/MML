@@ -18,6 +18,7 @@
 #include <mml/MMLBase.h>
 #include <mml/base/Vector/VectorTypes2D.h>
 #include <mml/base/Geometry/Geometry.h>
+#include <mml/base/Geometry/GeometryBase/GeometryArithmetic.h>
 
 namespace MML
 {
@@ -323,23 +324,33 @@ namespace MML
 
 	private:
 		/// @brief Cross product of vectors OA and OB (internal helper)
-		static Real Cross(const Point2Cartesian& O, const Point2Cartesian& A, const Point2Cartesian& B) {
-			return (A.X() - O.X()) * (B.Y() - O.Y()) - (A.Y() - O.Y()) * (B.X() - O.X());
+		static detail::GeometryBinary Cross(const Point2Cartesian& O, const Point2Cartesian& A, const Point2Cartesian& B) {
+			using Binary = detail::GeometryBinary;
+			return Binary::DifferenceOfProducts(Binary::Difference(A.X(), O.X()), Binary::Difference(B.Y(), O.Y()),
+				Binary::Difference(A.Y(), O.Y()), Binary::Difference(B.X(), O.X()));
+		}
+
+		/// @brief Largest coordinate difference between the end points
+		Real Extent() const {
+			return std::max(std::abs(_point2.X() - _point1.X()), std::abs(_point2.Y() - _point1.Y()));
 		}
 
 		/// @brief Check if point q lies on segment pr (assuming collinearity)
-		static bool OnSegment(const Point2Cartesian& p, const Point2Cartesian& q, const Point2Cartesian& r) {
-			return q.X() <= std::max(p.X(), r.X()) + Precision::GeometryEpsilon &&
-			       q.X() >= std::min(p.X(), r.X()) - Precision::GeometryEpsilon &&
-			       q.Y() <= std::max(p.Y(), r.Y()) + Precision::GeometryEpsilon &&
-			       q.Y() >= std::min(p.Y(), r.Y()) - Precision::GeometryEpsilon;
+		static bool OnSegment(const Point2Cartesian& p, const Point2Cartesian& q, const Point2Cartesian& r, Real tolerance) {
+			return q.X() <= std::max(p.X(), r.X()) + tolerance &&
+			       q.X() >= std::min(p.X(), r.X()) - tolerance &&
+			       q.Y() <= std::max(p.Y(), r.Y()) + tolerance &&
+			       q.Y() >= std::min(p.Y(), r.Y()) - tolerance;
 		}
 
 	public:
 		/// @brief Computes full intersection information with another segment
 		/// @param other The other segment
 		/// @return SegmentIntersection with type, point, or overlap endpoints
-		/// @details Handles all cases: crossing, endpoint touching, collinear, overlapping
+		/// @details Handles all cases: crossing, endpoint touching, collinear, overlapping.
+		///          The tolerance for touching is Precision::GeometryEpsilon, and proportionally
+		///          smaller for segments shorter than 1.
+		/// @throws GeometryError if coordinates are nonfinite
 		SegmentIntersection Intersection(const SegmentLine2D& other) const
 		{
 			SegmentIntersection result;
@@ -355,44 +366,53 @@ namespace MML
 			if (firstIsPoint || secondIsPoint) {
 				const auto& point = firstIsPoint ? p1 : p2;
 				const auto& segment = firstIsPoint ? other : *this;
-				if (segment.DistanceToPoint(point) <= EPSILON) {
+				const Real tolerance = firstIsPoint && secondIsPoint ? EPSILON
+					: EPSILON * std::min(Real(1), segment.Extent());
+				if (segment.DistanceToPoint(point) <= tolerance) {
 					result.type = SegmentIntersectionType::Point;
 					result.point = point;
 				}
 				return result;
 			}
 
-			Real d1 = Cross(p2, q2, p1);
-			Real d2 = Cross(p2, q2, q1);
-			Real d3 = Cross(p1, q1, p2);
-			Real d4 = Cross(p1, q1, q2);
+			const auto d1 = Cross(p2, q2, p1);
+			const auto d2 = Cross(p2, q2, q1);
+			const auto d3 = Cross(p1, q1, p2);
+			const auto d4 = Cross(p1, q1, q2);
+
+			// Cross products have the size of an area, so they are zero relative to that of the segments
+			const Real extent1 = Extent(), extent2 = other.Extent();
+			const auto area = detail::GeometryBinary::Product(
+				detail::GeometryBinary(extent1), detail::GeometryBinary(extent2));
+			const auto isZero = [&](const detail::GeometryBinary& cross) {
+				return std::abs(cross.Value()) <= EPSILON
+					&& std::abs(detail::GeometryBinary::Quotient(cross, area).Value()) <= EPSILON;
+			};
+			const bool zero1 = isZero(d1), zero2 = isZero(d2), zero3 = isZero(d3), zero4 = isZero(d4);
+			const Real tolerance = EPSILON * std::min(Real(1), std::max(extent1, extent2));
+
+			const auto setCrossing = [&] {
+				const auto t = detail::GeometryBinary::Quotient(d1,
+					detail::GeometryBinary::DifferenceOfProducts(d1, detail::GeometryBinary(1), d2, detail::GeometryBinary(1)));
+				result.type = SegmentIntersectionType::Point;
+				result.point = Point2Cartesian(p1.X() + t.Value() * (q1.X() - p1.X()), p1.Y() + t.Value() * (q1.Y() - p1.Y()));
+			};
 
 			// General case: segments cross
-			if (((d1 > EPSILON && d2 < -EPSILON) || (d1 < -EPSILON && d2 > EPSILON)) &&
-				((d3 > EPSILON && d4 < -EPSILON) || (d3 < -EPSILON && d4 > EPSILON))) {
-				Real dx1 = q1.X() - p1.X();
-				Real dy1 = q1.Y() - p1.Y();
-				Real dx2 = q2.X() - p2.X();
-				Real dy2 = q2.Y() - p2.Y();
-				Real dx12 = p2.X() - p1.X();
-				Real dy12 = p2.Y() - p1.Y();
-
-				Real denom = dx1 * dy2 - dy1 * dx2;
-				Real t = (dx12 * dy2 - dy12 * dx2) / denom;
-
-				result.type = SegmentIntersectionType::Point;
-				result.point = Point2Cartesian(p1.X() + t * dx1, p1.Y() + t * dy1);
+			if (!zero1 && !zero2 && !zero3 && !zero4 &&
+				(d1.fraction > 0) != (d2.fraction > 0) && (d3.fraction > 0) != (d4.fraction > 0)) {
+				setCrossing();
 				return result;
 			}
 
 			// Check for collinearity
-			bool collinear = (std::abs(d1) <= EPSILON && std::abs(d2) <= EPSILON);
+			bool collinear = zero1 && zero2;
 
 			if (collinear) {
-				bool p2_on_seg1 = OnSegment(p1, p2, q1);
-				bool q2_on_seg1 = OnSegment(p1, q2, q1);
-				bool p1_on_seg2 = OnSegment(p2, p1, q2);
-				bool q1_on_seg2 = OnSegment(p2, q1, q2);
+				bool p2_on_seg1 = OnSegment(p1, p2, q1, tolerance);
+				bool q2_on_seg1 = OnSegment(p1, q2, q1, tolerance);
+				bool p1_on_seg2 = OnSegment(p2, p1, q2, tolerance);
+				bool q1_on_seg2 = OnSegment(p2, q1, q2, tolerance);
 
 				if (p2_on_seg1 || q2_on_seg1 || p1_on_seg2 || q1_on_seg2) {
 					std::vector<Point2Cartesian> candidates;
@@ -412,7 +432,7 @@ namespace MML
 						result.overlapStart = candidates.front();
 						result.overlapEnd = candidates.back();
 
-						if (result.overlapStart.Dist(result.overlapEnd) < EPSILON) {
+						if (result.overlapStart.Dist(result.overlapEnd) <= EPSILON * std::min(Real(1), std::min(extent1, extent2))) {
 							result.type = SegmentIntersectionType::Point;
 							result.point = result.overlapStart;
 						} else {
@@ -426,22 +446,22 @@ namespace MML
 			}
 
 			// Check for endpoint touches
-			if (std::abs(d1) <= EPSILON && OnSegment(p2, p1, q2)) {
+			if (zero1 && OnSegment(p2, p1, q2, tolerance)) {
 				result.type = SegmentIntersectionType::Point;
 				result.point = p1;
 				return result;
 			}
-			if (std::abs(d2) <= EPSILON && OnSegment(p2, q1, q2)) {
+			if (zero2 && OnSegment(p2, q1, q2, tolerance)) {
 				result.type = SegmentIntersectionType::Point;
 				result.point = q1;
 				return result;
 			}
-			if (std::abs(d3) <= EPSILON && OnSegment(p1, p2, q1)) {
+			if (zero3 && OnSegment(p1, p2, q1, tolerance)) {
 				result.type = SegmentIntersectionType::Point;
 				result.point = p2;
 				return result;
 			}
-			if (std::abs(d4) <= EPSILON && OnSegment(p1, q2, q1)) {
+			if (zero4 && OnSegment(p1, q2, q1, tolerance)) {
 				result.type = SegmentIntersectionType::Point;
 				result.point = q2;
 				return result;

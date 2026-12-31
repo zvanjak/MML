@@ -161,7 +161,7 @@ namespace MML::detail {
 				Real subdiag = std::abs(H(i + 1, i));
 				Real diagSum = std::abs(H(i, i)) + std::abs(H(i + 1, i + 1));
 
-				if (subdiag < tol * std::max(diagSum, static_cast<MML::Real>(1.0)) || subdiag < PrecisionValues<Real>::DivisionSafetyThreshold) {
+				if (subdiag < tol * std::max(diagSum, static_cast<MML::Real>(1.0)) || subdiag == 0) {
 					// 1x1 block: real eigenvalue
 					result.eigenvalues.push_back(ComplexEigenvalue(H(i, i), static_cast<MML::Real>(0.0)));
 					result.realCount++;
@@ -209,20 +209,36 @@ namespace MML::detail {
 
 	/// Find the start of the lowest unreduced Hessenberg block ending at iHi.
 	///
-	/// Scans the subdiagonal upwards from iHi and returns the smallest index l > iLo
-	/// such that |H(l, l-1)| <= tol * (|H(l-1,l-1)| + |H(l,l)|) (Numerical Recipes hqr
-	/// criterion; anorm is used as the scale when that diagonal sum is zero).
+	/// Scans the subdiagonal upwards from iHi and returns the first index l > iLo at which H(l, l-1)
+	/// is negligible: not above tol * (|H(l-1,l-1)| + |H(l,l)|), and too small to change the
+	/// eigenvalues of the 2x2 block around it. Entries at the underflow level always count as zero,
+	/// and so do entries up to `negligible`.
 	/// Returns iLo if no negligible subdiagonal exists, i.e. the whole [iLo, iHi] block is active.
 	///
 	/// The driver must iterate on [l, iHi] only: iterating on [iLo, iHi] with shifts from an
 	/// already-converged block destroys convergence, and shrinking iHi to l-1 abandons the
 	/// block [l, iHi] altogether.
-	inline int FindUnreducedBlockStart(const Matrix<Real>& H, int iLo, int iHi, Real tol, Real anorm) {
+	inline int FindUnreducedBlockStart(const Matrix<Real>& H, int iLo, int iHi, Real tol, Real anorm, Real negligible = 0) {
+		const Real smallest = std::max(negligible,
+			std::min(tol * anorm, H.rows() * (std::numeric_limits<Real>::min() / std::numeric_limits<Real>::epsilon()))); // tol-ok: IEEE range boundary
 		for (int l = iHi; l > iLo; l--) {
 			Real s = std::abs(H(l - 1, l - 1)) + std::abs(H(l, l));
-			if (s == static_cast<MML::Real>(0.0))
-				s = anorm;
-			if (std::abs(H(l, l - 1)) <= tol * s)
+			const Real below = std::abs(H(l, l - 1));
+			if (s == static_cast<MML::Real>(0.0)) {
+				if (l - 1 > iLo) s += std::abs(H(l - 1, l - 2));
+				if (l < iHi) s += std::abs(H(l + 1, l));
+			}
+			if (below <= smallest)
+				return l;
+			if (below > tol * s)
+				continue;
+			// Test of Ahues and Tisseur, as in LAPACK dlahqr: a small entry may only be dropped when the
+			// eigenvalues do not notice it. Those of [2, -w; w, 2] are 2 +- iw, however small w is.
+			const Real above = std::abs(H(l - 1, l)), gap = std::abs(H(l - 1, l - 1) - H(l, l));
+			const Real larger = std::max(below, above), smaller = std::min(below, above);
+			const Real diagonal = std::max(std::abs(H(l, l)), gap), other = std::min(std::abs(H(l, l)), gap);
+			const Real sum = diagonal + larger;
+			if (smaller * (larger / sum) <= std::max(smallest, tol * (other * (diagonal / sum))))
 				return l;
 		}
 		return iLo;

@@ -18,7 +18,6 @@
 
 #include <mml/base/Vector/VectorN.h>
 #include <mml/base/Function.h>
-#include <mml/base/Graph.h>
 #include <mml/base/InterpolatedFunctions/InterpolatedRealFunctionRational.h>
 #include <mml/interfaces/IFunction.h>
 #include <mml/core/Integration/IntegrationBase.h>
@@ -160,47 +159,6 @@ TEST_CASE("BugFix_z5pg.38 - Rational interpolation between nodes works", "[bugfi
 	REQUIRE(std::isfinite(val));
 	// Rational interpolation with m=3 on sparse sin data — just check it's in ballpark
 	REQUIRE(val == Catch::Approx(std::sin(1.5)).margin(0.2));
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////
-///  Bug .39 — Graph::removeEdge: edge count decremented before reverse edge removal   ///
-///////////////////////////////////////////////////////////////////////////////////////////
-
-TEST_CASE("BugFix_z5pg.39 - Graph undirected removeEdge edge count", "[bugfix][z5pg][graph]")
-{
-	Graph<> g(3);
-	
-	g.addEdge(0, 1, 1.0);
-	g.addEdge(1, 2, 2.0);
-	
-	REQUIRE(g.numEdges() == 2);
-	
-	// Remove one edge
-	bool removed = g.removeEdge(0, 1);
-	REQUIRE(removed);
-	REQUIRE(g.numEdges() == 1);
-	
-	// The reverse edge should also be removed (undirected)
-	// Verify by checking adjacency
-	const auto& neighbors0 = g.neighbors(0);
-	REQUIRE(neighbors0.empty());
-	
-	const auto& neighbors1 = g.neighbors(1);
-	// Node 1 should only have edge to node 2 now
-	REQUIRE(neighbors1.size() == 1);
-}
-
-TEST_CASE("BugFix_z5pg.39 - Graph directed removeEdge edge count", "[bugfix][z5pg][graph]")
-{
-	Graph<> g(2, Graph<>::Type::Directed);
-	
-	g.addEdge(0, 1, 1.0);
-	
-	REQUIRE(g.numEdges() == 1);
-	
-	bool removed = g.removeEdge(0, 1);
-	REQUIRE(removed);
-	REQUIRE(g.numEdges() == 0);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////

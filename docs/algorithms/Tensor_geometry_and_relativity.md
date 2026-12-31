@@ -7,9 +7,9 @@ This note records the numerical conventions behind MML's tensor, differential-ge
 The current implementation covers two connected layers:
 
 - Fixed-rank tensors `Tensor2<N>` through `Tensor5<N>` with runtime index variance.
-- Metric-driven geometry in `MetricTensorField<N>`, including Christoffel symbols, Riemann/Ricci/Einstein curvature, geodesic integration, and parallel transport.
+- Core metric-driven geometry in `MetricTensorField<N>`, including Christoffel symbols and Riemann/Ricci/Einstein curvature. Geodesic integration and parallel transport now belong to private MML-Packages-Private `MML_Ext`.
 
-The companion vector/forms proposal covers the typed rank-1 layer: tangent vectors, covectors, one-forms, frames, wedge products, Hodge star, and explicit `flat`/`sharp` metric maps. The intended architecture is additive: forms make the user-facing rank-1 calculus safer, while the rank-2+ tensor engine remains a compact runtime-variance engine for curvature and physics.
+The optional extension typed rank-1 layer covers tangent vectors, covectors, one-forms, frames, wedge products, Hodge star, and explicit `flat`/`sharp` metric maps. The architecture is additive: forms make the user-facing rank-1 calculus safer, while the retained core rank-2+ tensor engine remains a compact runtime-variance engine for curvature and physics.
 
 ## Conventions
 
@@ -101,24 +101,12 @@ Reference validation geometries:
 
 ## Geodesic Algorithm
 
-`GeodesicEquationSystem<N>` turns the second-order geodesic equation into a first-order ODE system with state layout:
-
-```text
-(q^0, ..., q^(N-1), v^0, ..., v^(N-1))
-```
-
-The right-hand side is:
-
-```text
-dq^i/dlambda = v^i
-dv^i/dlambda = -Gamma^i_jk(q) v^j v^k
-```
-
-Use `IntegrateGeodesicFixedStep` for a direct fixed-step RK integration. For Lorentzian geodesics, monitor `g(v,v)` during validation. A timelike proper-time parametrized geodesic should preserve `g(v,v) = -1` up to numerical error.
+This extension section and its examples moved intact to MML-Packages-Private `docs/mml_ext/Geodesic.md`.
+Run either package docs app with `--geometry`.
 
 ## Electromagnetism Algorithm
 
-The MPL flat-spacetime EM helpers in `src/book/mpl/Electromagnetism/Electromagnetism.h` use covariant four-potential components `A_mu` and compute:
+The MPL flat-spacetime EM helpers (`Electromagnetism/Electromagnetism.h`) and relativistic EM example (`em_fields_demo`) moved out of MML core into the companion book / MPL repository. They use covariant four-potential components `A_mu` and compute:
 
 ```text
 F_munu = partial_mu A_nu - partial_nu A_mu

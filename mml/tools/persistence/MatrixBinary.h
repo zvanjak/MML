@@ -100,15 +100,16 @@ namespace Persistence
 		if (count * scalarBytes > options.max_allocation_bytes)
 			return SerializeFailure(IOError::ALLOCATION_LIMIT_EXCEEDED, "Matrix binary data exceeds configured allocation limit");
 
-		mat.resize(static_cast<int>(rows), static_cast<int>(cols));
-		for (int row = 0; row < mat.rows(); ++row)
-			for (int col = 0; col < mat.cols(); ++col)
+		Matrix<Type> loaded(static_cast<int>(rows), static_cast<int>(cols));
+		for (int row = 0; row < loaded.rows(); ++row)
+			for (int col = 0; col < loaded.cols(); ++col)
 			{
 				Type value{};
 				result = Detail::ReadBinaryScalarLE(in, value);
 				if (!result.success) return result;
-				mat(row, col) = value;
+				loaded(row, col) = value;
 			}
+		mat = std::move(loaded);
 		return SerializeSuccess();
 	}
 

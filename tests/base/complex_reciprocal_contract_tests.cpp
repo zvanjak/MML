@@ -54,7 +54,7 @@ TEMPLATE_TEST_CASE("Complex reciprocals match independent references and symmetr
 	}
 }
 
-TEMPLATE_TEST_CASE("Odd complex reciprocal guards use magnitude and strict machine epsilon", "[complex-reciprocals]", float, double, long double) {
+TEMPLATE_TEST_CASE("Odd complex reciprocals fail only at their pole at zero", "[complex-reciprocals]", float, double, long double) {
 	using T = TestType;
 	using Z = std::complex<T>;
 	const T eps = std::numeric_limits<T>::epsilon();
@@ -62,18 +62,10 @@ TEMPLATE_TEST_CASE("Odd complex reciprocal guards use magnitude and strict machi
 		if (!entry.odd)
 			continue;
 		CAPTURE(entry.name, sizeof(T));
-		for (Z z : {Z(0), Z(eps / 2, 0), Z(0, eps / 2), Z(eps / 2, eps / 2)}) {
+		CHECK_THROWS_AS(entry.function(Z(0)), DomainError);
+		for (Z z : {Z(eps / 2, 0), Z(0, eps / 2), Z(eps / 2, eps / 2), Z(eps, 0), Z(0, eps), Z(3 * eps / 4, 3 * eps / 4)}) {
 			CAPTURE(z);
-			CHECK_THROWS_AS(entry.function(z), DomainError);
-		}
-		for (Z z : {Z(eps, 0), Z(0, eps), Z(2 * eps, 0), Z(0, 2 * eps), Z(3 * eps / 4, 3 * eps / 4)}) {
-			CAPTURE(z);
-			const Z denominator = entry.denominator(z);
-			// libm can round a denominator at the boundary to either side of epsilon.
-			if (std::abs(denominator) < eps)
-				CHECK_THROWS_AS(entry.function(z), DomainError);
-			else
-				CheckComplex(entry.function(z), Z(1) / denominator);
+			CheckComplex(entry.function(z), Z(1) / entry.denominator(z));
 		}
 	}
 }
@@ -102,10 +94,21 @@ TEMPLATE_TEST_CASE("Real reciprocal values and existing guards are preserved", "
 	CHECK(Functions::Sech(x) == T(1) / std::cosh(x));
 	CHECK(Functions::Csch(x) == T(1) / std::sinh(x));
 	CHECK(Functions::Ctgh(x) == T(1) / std::tanh(x));
-	CHECK_THROWS_AS(Functions::Csc(eps / 2), DomainError);
-	CHECK_THROWS_AS(Functions::Ctg(eps / 2), DomainError);
-	CHECK_THROWS_AS(Functions::Csch(eps / 2), DomainError);
-	CHECK_THROWS_AS(Functions::Ctgh(eps / 2), DomainError);
+	// Zero is the only pole near x = 0; for tiny x all four are 1/x
+	for (T tiny : {eps / 2, -eps * eps}) {
+		CHECK(Functions::Csc(tiny) == T(1) / tiny);
+		CHECK(Functions::Ctg(tiny) == T(1) / tiny);
+		CHECK(Functions::Csch(tiny) == T(1) / tiny);
+		CHECK(Functions::Ctgh(tiny) == T(1) / tiny);
+	}
+	CHECK_THROWS_AS(Functions::Csc(T(0)), DomainError);
+	CHECK_THROWS_AS(Functions::Ctg(T(0)), DomainError);
+	CHECK_THROWS_AS(Functions::Csch(T(0)), DomainError);
+	CHECK_THROWS_AS(Functions::Ctgh(T(0)), DomainError);
+	// The number closest to pi. acos(-1) is one unit lower for float on macOS, where the sine is not zero up to rounding.
+	const T pi = static_cast<T>(3.14159265358979323846264338327950288L);
+	CHECK_THROWS_AS(Functions::Csc(pi), DomainError);
+	CHECK_THROWS_AS(Functions::Ctg(pi), DomainError);
 	CHECK_NOTHROW(Functions::Csc(eps));
 	CHECK_NOTHROW(Functions::Ctg(eps));
 	CHECK_NOTHROW(Functions::Csch(eps));

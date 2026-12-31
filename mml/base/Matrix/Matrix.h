@@ -1090,8 +1090,9 @@ namespace MML
 		/// @brief In-place scalar multiplication
 		Matrix& operator*=(const Type& scalar)
 		{
+			const Type factor = scalar; // may refer to an element of this object
 			for (auto& elem : _data)
-				elem *= scalar;
+				elem *= factor;
 			return *this;
 		}
 		
@@ -1115,8 +1116,9 @@ namespace MML
 		/// @brief In-place scalar division
 		Matrix& operator/=(const Type& scalar)
 		{
+			const Type factor = scalar; // may refer to an element of this object
 			for (auto& elem : _data)
-				elem /= scalar;
+				elem /= factor;
 			return *this;
 		}
 		

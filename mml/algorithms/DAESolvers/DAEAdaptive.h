@@ -72,8 +72,10 @@ namespace MML {
 		int savedStep = 1;
 		while (direction * (t_end - t) > 0 && result.accepted_steps + result.rejected_steps < config.max_steps) {
 			if (!PrepareDAETrajectoryPoint(result, savedStep)) break;
-			h = direction * std::min(std::abs(h), std::abs(t_end - t));
-			if (!ValidateDAETimeStep(t, t + h, result, "Adaptive Backward Euler")) break;
+			const DAETimeStep timeStep = LimitDAETimeStep(t, t_end, h, result.accepted_steps);
+			h = timeStep.h;
+			const Real nextTime = timeStep.nextTime;
+			if (!ValidateDAETimeStep(t, nextTime, result, "Adaptive Backward Euler")) break;
 			Vector<Real> fullX, fullY, halfX, halfY, acceptedX, acceptedY;
 			DAENewtonResult full = takeStep(t, x, y, h, fullX, fullY);
 			DAENewtonResult firstHalf = takeStep(t, x, y, h * static_cast<MML::Real>(0.5), halfX, halfY);
@@ -131,7 +133,7 @@ namespace MML {
 				continue;
 			}
 
-			system.algConstraints(t + h, acceptedX, acceptedY, constraints);
+			system.algConstraints(nextTime, acceptedX, acceptedY, constraints);
 			const Real previousConstraintNorm = result.final_constraint_norm;
 			if (!ValidateAcceptedDAEState(acceptedX, acceptedY, constraints, config, result, "Adaptive Backward Euler step")) {
 				result.final_constraint_norm = previousConstraintNorm;
@@ -140,7 +142,7 @@ namespace MML {
 			}
 			x = acceptedX;
 			y = acceptedY;
-			t += h;
+			t = nextTime;
 			result.solution.fillValues(savedStep++, t, x, y);
 			result.solution.incrementSuccessfulSteps();
 			result.accepted_steps++;

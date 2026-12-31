@@ -21,6 +21,49 @@
 
 namespace MML::Optimization {
 
+	///               Shared convergence tests                               ///
+	///////////////////////////////////////////////////////////////////////////
+	namespace detail {
+
+		/// max_j |g_j| * max(|x_j|,1)
+		template<int N>
+		inline Real LargestScaledGradient(const VectorN<Real, N>& g, const VectorN<Real, N>& x) {
+			Real largest = 0.0;
+			for (int j = 0; j < N; ++j) {
+				const Real component = std::abs(g[j]) * std::max(std::abs(x[j]), static_cast<MML::Real>(1.0));
+				if (!(component <= largest))	// also for NaN
+					largest = component;
+			}
+			return largest;
+		}
+
+		/// NR dfpmin gradient test: max_j |g_j| * max(|x_j|,1) / max(|f|,1) < gtol
+		template<int N>
+		inline bool QuasiNewtonGradientConverged(const VectorN<Real, N>& g, const VectorN<Real, N>& x, Real f, Real gtol) {
+			return LargestScaledGradient<N>(g, x) / std::max(std::abs(f), static_cast<MML::Real>(1.0)) < gtol;
+		}
+
+		/// Convergence after a step from fOld to f. An almost unchanged function alone is not enough, since a
+		/// short step far from the minimum changes it little too: the gradient must also be as small as it is
+		/// where the function comes within ftol of a minimum.
+		template<int N>
+		inline bool GradientMethodConverged(const VectorN<Real, N>& g, const VectorN<Real, N>& x, Real fOld, Real f,
+			Real ftol, Real gtol) {
+			if (QuasiNewtonGradientConverged<N>(g, x, f, gtol)) return true;
+			return 2 * std::abs(f - fOld) <= ftol * (std::abs(f) + std::abs(fOld) + Precision::Eps)
+				&& LargestScaledGradient<N>(g, x) < std::sqrt(ftol * std::max(std::abs(f), static_cast<MML::Real>(1.0)));
+		}
+
+		/// Convergence where the function does not decrease along the negative gradient: a gradient this small
+		/// is lost in the rounding errors of the function.
+		template<int N>
+		inline bool GradientLostInRounding(const VectorN<Real, N>& g, const VectorN<Real, N>& x, Real f, Real gtol) {
+			return QuasiNewtonGradientConverged<N>(g, x, f, std::sqrt(gtol));
+		}
+
+	} // namespace detail
+
+	///////////////////////////////////////////////////////////////////////////
 	///            Conjugate Gradient Method (Fletcher-Reeves-Polak-Ribiere)///
 	///////////////////////////////////////////////////////////////////////////
 	/**
@@ -99,10 +142,9 @@ namespace MML::Optimization {
 			if (_maxIter <= 0)
 				throw MultidimOptimizationInputError("ConjugateGradient: maxIter must be positive");
 			
-			const Real EPS = Precision::Eps;   // NR dfpmin: machine epsilon
-
 			VectorN<Real, N> p = start;
 			VectorN<Real, N> g, h, xi;
+			bool isSteepest = true;	// whether xi is the negative gradient
 
 			// Evaluate function and gradient at starting point
 			Real fp = func(p);
@@ -118,35 +160,34 @@ namespace MML::Optimization {
 
 			for (_iter = 0; _iter < _maxIter; ++_iter) {
 				// Line minimization along xi
-				_fret = LineMinimizer::Minimize(func, p, xi, _ftol);
-
-				// Check function convergence
-				if (2.0 * std::abs(_fret - fp) <= _ftol * (std::abs(_fret) + std::abs(fp) + EPS)) {
-					Vector<Real> result(N);
-					for (int j = 0; j < N; ++j)
-						result[j] = p[j];
-					return MultidimOptimizationResult(result, _fret, _iter + 1, true);
-				}
-
-				fp = _fret;
+				_fret = LineMinimizer::MinimizeFrom(func, p, fp, xi, _ftol);
 
 				// Compute new gradient
 				func.Gradient(p, xi);
 
-				// Check gradient convergence
-				Real test = 0.0;
-				Real den = std::max(std::abs(fp), static_cast<MML::Real>(1.0));
-				for (int j = 0; j < N; ++j) {
-					Real temp = std::abs(xi[j]) * std::max(std::abs(p[j]), static_cast<MML::Real>(1.0)) / den;
-					if (temp > test)
-						test = temp;
-				}
-				if (test < _gtol) {
-					Vector<Real> result(N);
-					for (int j = 0; j < N; ++j)
-						result[j] = p[j];
+				Vector<Real> result(N);
+				for (int j = 0; j < N; ++j)
+					result[j] = p[j];
+				if (detail::GradientMethodConverged<N>(xi, p, fp, _fret, _ftol, _gtol))
 					return MultidimOptimizationResult(result, _fret, _iter + 1, true);
+
+				if (_fret >= fp) {
+					if (isSteepest) {
+						if (detail::GradientLostInRounding<N>(xi, p, _fret, _gtol))
+							return MultidimOptimizationResult(result, _fret, _iter + 1, true);
+						MultidimOptimizationResult failed(result, _fret, _iter + 1, false);
+						failed.status = AlgorithmStatus::Stalled;
+						failed.error_message = "ConjugateGradient: the function does not decrease along the negative gradient";
+						return failed;
+					}
+					// No decrease along this direction: start again straight downhill
+					for (int j = 0; j < N; ++j)
+						xi[j] = h[j] = g[j] = -xi[j];
+					isSteepest = true;
+					continue;
 				}
+
+				fp = _fret;
 
 				// Compute gamma (CG update coefficient)
 				Real gg = 0.0, dgg = 0.0;
@@ -175,6 +216,7 @@ namespace MML::Optimization {
 					g[j] = -xi[j];
 					xi[j] = h[j] = g[j] + gam * h[j];
 				}
+				isSteepest = false;
 			}
 
 			// Max iterations reached
@@ -202,19 +244,6 @@ namespace MML::Optimization {
 			bool stepBelowResolution = false;
 			const char* reason = "";
 		};
-
-		/// NR dfpmin gradient test: max_j |g_j| * max(|x_j|,1) / max(|f|,1) < gtol
-		template<int N>
-		inline bool QuasiNewtonGradientConverged(const VectorN<Real, N>& g, const VectorN<Real, N>& x, Real f, Real gtol) {
-			Real test = 0.0;
-			Real den = std::max(std::abs(f), static_cast<MML::Real>(1.0));
-			for (int j = 0; j < N; ++j) {
-				Real temp = std::abs(g[j]) * std::max(std::abs(x[j]), static_cast<MML::Real>(1.0)) / den;
-				if (temp > test)
-					test = temp;
-			}
-			return test < gtol;
-		}
 
 		/// Scale a search direction down to the trust length stpmax; returns the directional
 		/// derivative, resetting to steepest descent if the direction is not a descent direction.
@@ -442,6 +471,7 @@ namespace MML::Optimization {
 				sum += p[j] * p[j];
 			Real stpmax = STPMX * std::max(std::sqrt(sum), static_cast<Real>(N));
 
+			bool isSteepest = true;	// whether xi is the negative gradient
 			for (_iter = 0; _iter < _maxIter; ++_iter) {
 				// Line search along xi (strong Wolfe conditions)
 				Real fp = _fret;
@@ -451,14 +481,24 @@ namespace MML::Optimization {
 				detail::QuasiNewtonLineSearchResult ls = LineSearchWolfe(func, p, fp, g, xi, stpmax);
 
 				if (!ls.accepted) {
-					// No step was taken, so an unchanged objective is not convergence evidence.
-					// A small gradient, or a step that fell below the x-resolution along a finite
-					// descent direction (NR TOLX), may still certify a minimum.
 					_fret = fp;
+					if (!isSteepest) {
+						// No decrease along this direction: forget the approximation and try straight downhill
+						for (int i = 0; i < N; ++i) {
+							for (int j = 0; j < N; ++j)
+								hessin(i, j) = i == j ? MML::Real(1.0) : MML::Real(0.0);
+							xi[i] = -g[i];
+						}
+						isSteepest = true;
+						continue;
+					}
+					// No step was taken, so an unchanged objective is not convergence evidence.
+					// A gradient that is small enough may still certify a minimum.
 					Vector<Real> result(N);
 					for (int j = 0; j < N; ++j)
 						result[j] = p[j];
-					if (detail::QuasiNewtonGradientConverged<N>(g, p, _fret, _gtol) || ls.stepBelowResolution)
+					if (detail::QuasiNewtonGradientConverged<N>(g, p, _fret, _gtol) ||
+						(ls.stepBelowResolution && detail::GradientLostInRounding<N>(g, p, _fret, _gtol)))
 						return MultidimOptimizationResult(result, _fret, _iter + 1, true);
 					MultidimOptimizationResult failed(result, _fret, _iter + 1, false);
 					failed.status = AlgorithmStatus::Stalled;
@@ -466,14 +506,6 @@ namespace MML::Optimization {
 					return failed;
 				}
 				_fret = ls.f;
-
-				// Check for convergence on function value
-				if (2.0 * std::abs(_fret - fp) <= _ftol * (std::abs(_fret) + std::abs(fp) + EPS)) {
-					Vector<Real> result(N);
-					for (int j = 0; j < N; ++j)
-						result[j] = p[j];
-					return MultidimOptimizationResult(result, _fret, _iter + 1, true);
-				}
 
 				// Update xi to be the actual step taken
 				for (int j = 0; j < N; ++j)
@@ -484,8 +516,8 @@ namespace MML::Optimization {
 					dg[j] = g[j];
 				func.Gradient(p, g);
 
-				// Check gradient convergence
-				if (detail::QuasiNewtonGradientConverged<N>(g, p, _fret, _gtol)) {
+				// Check convergence
+				if (detail::GradientMethodConverged<N>(g, p, fp, _fret, _ftol, _gtol)) {
 					Vector<Real> result(N);
 					for (int j = 0; j < N; ++j)
 						result[j] = p[j];
@@ -513,6 +545,7 @@ namespace MML::Optimization {
 				}
 
 				if (fac > std::sqrt(EPS * sumdg * sumxi)) {
+					isSteepest = false;
 					fac = MML::Real(1.0) / fac;
 					Real fad = MML::Real(1.0) / fae;
 
@@ -888,7 +921,7 @@ namespace MML::Optimization {
 					int last_idx = (history_start + history_count - 1) % _memorySize;
 					Real yTy = DotProduct(y_history[last_idx], y_history[last_idx]);
 					Real sTy = DotProduct(s_history[last_idx], y_history[last_idx]);
-					if (yTy > EPS)
+					if (yTy > 0)
 						gamma = sTy / yTy;
 				}
 
@@ -915,10 +948,15 @@ namespace MML::Optimization {
 				detail::QuasiNewtonLineSearchResult ls = detail::BacktrackingLineSearch<N>(func, x, fp, g, p, stpmax);
 
 				if (!ls.accepted) {
-					// No step was taken: unchanged f is not convergence evidence, but a small
-					// gradient or a step below the x-resolution along a finite descent direction is
 					_fret = fp;
-					if (detail::QuasiNewtonGradientConverged<N>(g, x, _fret, _gtol) || ls.stepBelowResolution)
+					if (history_count > 0) {
+						// No decrease along this direction: forget the history and try straight downhill
+						history_count = history_start = 0;
+						continue;
+					}
+					// No step was taken: unchanged f is not convergence evidence, but a small gradient is
+					if (detail::QuasiNewtonGradientConverged<N>(g, x, _fret, _gtol) ||
+						(ls.stepBelowResolution && detail::GradientLostInRounding<N>(g, x, _fret, _gtol)))
 						return MakeResult(x, true);
 					MultidimOptimizationResult failed = MakeResult(x, false);
 					failed.status = AlgorithmStatus::Stalled;
@@ -927,16 +965,11 @@ namespace MML::Optimization {
 				}
 				_fret = ls.f;
 
-				// Check for convergence on function value
-				if (2.0 * std::abs(_fret - fp) <= _ftol * (std::abs(_fret) + std::abs(fp) + EPS)) {
-					return MakeResult(x, true);
-				}
-
 				// Compute new gradient
 				func.Gradient(x, g);
 
-				// Check gradient convergence
-				if (detail::QuasiNewtonGradientConverged<N>(g, x, _fret, _gtol)) {
+				// Check convergence
+				if (detail::GradientMethodConverged<N>(g, x, fp, _fret, _ftol, _gtol)) {
 					return MakeResult(x, true);
 				}
 
@@ -950,7 +983,7 @@ namespace MML::Optimization {
 				}
 
 				Real sTy = DotProduct(s_new, y_new);
-				if (sTy > EPS) {  // Curvature condition - only update if positive
+				if (sTy > std::sqrt(EPS * DotProduct(s_new, s_new) * DotProduct(y_new, y_new))) {  // Curvature condition - only update if positive
 					int store_idx;
 					if (history_count < _memorySize) {
 						store_idx = history_count;

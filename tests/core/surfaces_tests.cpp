@@ -155,8 +155,8 @@ TEST_CASE("Sphere - Mean Curvature (H = 1/R)", "[surfaces]")
     Real R = static_cast<MML::Real>(3.0);
     Sphere sphere(R);
     
-    // With inward-normal convention, mean curvature is negative
-    Real expected_H = -static_cast<MML::Real>(1.0) / R;
+    // Positive, because the sphere bends away from its outward normal
+    Real expected_H = static_cast<MML::Real>(1.0) / R;
     
     Real H = sphere.MeanCurvature(Constants::PI / static_cast<MML::Real>(3.0), Constants::PI / static_cast<MML::Real>(6.0));
     
@@ -171,9 +171,8 @@ TEST_CASE("Sphere - Principal Curvatures (k1 = k2 = 1/R)", "[surfaces]")
     Real k1, k2;
     sphere.PrincipalCurvatures(Constants::PI / static_cast<MML::Real>(4.0), Constants::PI / static_cast<MML::Real>(4.0), k1, k2);
     
-    // With outward-normal convention (FIXED!): k1 = k2 = -1/R
-    // Negative because surface curves toward center
-    Real expected_k = -static_cast<MML::Real>(1.0) / R;  // = -static_cast<MML::Real>(0.4) for R=2 (NOTE: Different R!)
+    // Positive, because the sphere bends away from its outward normal
+    Real expected_k = static_cast<MML::Real>(1.0) / R;
     
     // Both curvatures should be equal for sphere
     REQUIRE_THAT(std::abs(k1 - k2), WithinAbs(static_cast<MML::Real>(0.0), TOL3(1e-5, 1e-3, 1e-6)));
@@ -241,12 +240,12 @@ TEST_CASE("CylinderSurface - Mean Curvature (H = 1/(2R))", "[surfaces]")
     CylinderSurface cylinder(R, static_cast<MML::Real>(3.0));
     
     Real H = cylinder.MeanCurvature(Constants::PI / static_cast<MML::Real>(6.0), static_cast<MML::Real>(1.5));
-    Real expected_H = -static_cast<MML::Real>(1.0) / (static_cast<MML::Real>(2.0) * R);
+    Real expected_H = static_cast<MML::Real>(1.0) / (static_cast<MML::Real>(2.0) * R);
     
     REQUIRE_THAT(H, WithinAbs(expected_H, TOL3(1e-6, 1e-3, 1e-7)));
 }
 
-TEST_CASE("CylinderSurface - Principal Curvatures (k1 = 0, k2 = 1/R)", "[surfaces]")
+TEST_CASE("CylinderSurface - Principal Curvatures (k1 = 1/R, k2 = 0)", "[surfaces]")
 {
     Real R = static_cast<MML::Real>(1.0);
     CylinderSurface cylinder(R, static_cast<MML::Real>(2.0));
@@ -254,9 +253,8 @@ TEST_CASE("CylinderSurface - Principal Curvatures (k1 = 0, k2 = 1/R)", "[surface
     Real k1, k2;
     cylinder.PrincipalCurvatures(Constants::PI / static_cast<MML::Real>(4.0), static_cast<MML::Real>(1.0), k1, k2);
     
-    // Verify both principal curvatures are computed (may not be simple values due to numerical computation)
-    REQUIRE(std::isfinite(k1));
-    REQUIRE(std::isfinite(k2));
+    REQUIRE_THAT(k1, WithinAbs(1 / R, TOL3(1e-6, 1e-3, 1e-7)));
+    REQUIRE_THAT(k2, WithinAbs(Real(0), TOL3(1e-6, 1e-3, 1e-7)));
     
     // Mean should match MeanCurvature method
     Real H_from_principals = (k1 + k2) / static_cast<MML::Real>(2.0);

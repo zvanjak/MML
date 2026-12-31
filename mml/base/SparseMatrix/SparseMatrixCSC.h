@@ -174,17 +174,27 @@ namespace MML::SparseMatrix
         }
         
         /// @brief Convert to CSR format
+        /// @note Keeps the sparsity pattern, including explicitly stored zeros
         SparseMatrixCSR<T> toCSR() const {
-            SparseMatrixCOO<T> coo(rows_, cols_);
-            coo.reserve(nnz());
-            
-            for (int j = 0; j < cols_; ++j) {
-                for (int k = col_pointers_[j]; k < col_pointers_[j + 1]; ++k) {
-                    coo.addEntry(row_indices_[k], j, values_[k]);
-                }
+            std::vector<T> values(nnz());
+            std::vector<int> indices(nnz());
+            std::vector<int> pointers(static_cast<size_t>(rows_) + 1, 0);
+            for (int row : row_indices_) {
+                pointers[row + 1]++;
+            }
+            for (int i = 0; i < rows_; ++i) {
+                pointers[i + 1] += pointers[i];
             }
             
-            return SparseMatrixCSR<T>(coo);
+            std::vector<int> next(pointers.begin(), pointers.end() - 1);
+            for (int j = 0; j < cols_; ++j) {
+                for (int k = col_pointers_[j]; k < col_pointers_[j + 1]; ++k) {
+                    const int idx = next[row_indices_[k]]++;
+                    values[idx] = values_[k];
+                    indices[idx] = j;
+                }
+            }
+            return SparseMatrixCSR<T>(rows_, cols_, std::move(values), std::move(indices), std::move(pointers));
         }
         
         // ==================== Dimensions ====================
@@ -223,6 +233,9 @@ namespace MML::SparseMatrix
         
         /// @brief Get element at (row, col)
         T operator()(int row, int col) const {
+            if (row < 0 || row >= rows_ || col < 0 || col >= cols_) {
+                throw MatrixAccessBoundsError("SparseMatrixCSC::operator() - index out of bounds", row, col, rows_, cols_);
+            }
             for (int k = col_pointers_[col]; k < col_pointers_[col + 1]; ++k) {
                 if (row_indices_[k] == row) {
                     return values_[k];

@@ -344,7 +344,7 @@ namespace MML {
 		int num_data_points;	   // Number of data points (m)
 		int num_basis_functions;   // Number of basis functions (n)
 		int effective_rank;		   // Effective rank of the design matrix (from SVD)
-		Scalar condition_number;	   // Condition number of the design matrix (ratio of largest/smallest singular values)
+		Scalar condition_number;	   // Largest/smallest singular value of the design matrix, columns scaled to a largest entry of 1
 		Scalar effective_condition_number; // Ratio on the retained singular subspace
 		Scalar weight_sum;          // Sum of observation weights; zero for unweighted fits
 		Scalar regularization_parameter;
@@ -403,6 +403,33 @@ namespace MML {
 				: std::numeric_limits<Scalar>::infinity();
 		}
 
+		/// Least squares with every column of the design scaled to a largest entry of 1. Basis functions of
+		/// different size (powers of a large x) otherwise look linearly dependent and lose coefficients.
+		/// A truly rank-deficient design keeps the minimum-norm solution in the original coefficients.
+		template<typename Scalar>
+		void SolveScaledLeastSquares(const Matrix<Scalar>& system, const Vector<Scalar>& rhs,
+			GeneralLinearFitResult<Scalar>& result) {
+			Vector<Scalar> columnScales(system.cols());
+			Matrix<Scalar> scaled = system;
+			for (int j = 0; j < system.cols(); ++j) {
+				for (int i = 0; i < system.rows(); ++i)
+					columnScales[j] = std::max(columnScales[j], std::abs(system(i, j)));
+				if (columnScales[j] == 0) columnScales[j] = 1;
+				for (int i = 0; i < system.rows(); ++i) scaled(i, j) /= columnScales[j];
+			}
+			SVDecompositionSolver<Scalar> svd(scaled);
+			if (svd.Rank() == system.cols()) {
+				result.coefficients = svd.Solve(rhs);
+				for (int j = 0; j < system.cols(); ++j) result.coefficients[j] /= columnScales[j];
+				SetConditionNumbers(svd, result);
+			} else {
+				SVDecompositionSolver<Scalar> original(system);
+				result.coefficients = original.Solve(rhs);
+				SetConditionNumbers(original, result);
+			}
+		}
+
+
 		template<typename Scalar>
 		GeneralLinearFitResult<Scalar> FitLinearModel(const Vector<Scalar>& x, const Vector<Scalar>& y,
 			const Vector<std::function<Scalar(Scalar)>>& basis, bool statistics,
@@ -449,12 +476,10 @@ namespace MML {
 			}
 			if (regularization)
 				for (int j = 0; j < n; ++j) system(m + j, j) = (*regularization)[j];
-			SVDecompositionSolver<Scalar> svd(system);
-			result.coefficients = svd.Solve(rhs);
+			SolveScaledLeastSquares(system, rhs, result);
 			for (int j = 0; j < n; ++j) CheckFinite(result.coefficients[j]);
 			result.num_data_points = m;
 			result.num_basis_functions = n;
-			SetConditionNumbers(svd, result);
 			Vector<Scalar> residual(m);
 			for (int i = 0; i < m; ++i) {
 				Scalar prediction = 0;
@@ -607,12 +632,10 @@ namespace MML {
 				for (int i = 0; i < m; ++i) whitenedDesign(i, j) = transformed[i];
 			}
 			const auto whitenedY = whiten(y);
-			SVDecompositionSolver<Scalar> svd(whitenedDesign);
 			GeneralLinearFitResult<Scalar> result;
-			result.coefficients = svd.Solve(whitenedY);
+			SolveScaledLeastSquares(whitenedDesign, whitenedY, result);
 			result.num_data_points = m;
 			result.num_basis_functions = n;
-			SetConditionNumbers(svd, result);
 			Vector<Scalar> residual(m);
 			for (int i = 0; i < m; ++i) {
 				Scalar predicted = 0;

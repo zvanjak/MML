@@ -313,10 +313,13 @@ TEST_CASE("Hyperbolic and neutral fixed-point types follow the complete finite s
 		{Matrix<Real>(3, 3, {-1, 0, 0, 0, 0, 0, 0, 0, 1}), FixedPointType::Unknown, false},
 		{Matrix<Real>(3, 3, {0, -1, 0, 1, 0, 0, 0, 0, 0}), FixedPointType::Unknown, false},
 		{Matrix<Real>(1, 1, Real(0)), FixedPointType::Unknown, false},
-		{Matrix<Real>(1, 1, threshold), FixedPointType::Unknown, false},
-		{Matrix<Real>(1, 1, -threshold), FixedPointType::Unknown, false},
-		{Matrix<Real>(1, 1, 2 * threshold), FixedPointType::UnstableNode, false},
-		{Matrix<Real>(1, 1, -2 * threshold), FixedPointType::StableNode, true}
+		// The threshold is relative to the largest eigenvalue, at most 1: a slow system alone is not neutral
+		{Matrix<Real>(1, 1, threshold), FixedPointType::UnstableNode, false},
+		{Matrix<Real>(1, 1, -threshold), FixedPointType::StableNode, true},
+		{Matrix<Real>(2, 2, {-1, 0, 0, threshold}), FixedPointType::Unknown, false},
+		{Matrix<Real>(2, 2, {-1, 0, 0, -threshold}), FixedPointType::Unknown, false},
+		{Matrix<Real>(2, 2, {-1, 0, 0, 2 * threshold}), FixedPointType::Saddle, false},
+		{Matrix<Real>(2, 2, {-1, 0, 0, -2 * threshold}), FixedPointType::StableNode, true}
 	};
 	for (const auto& item : cases) {
 		FixedPoint<Real> point;

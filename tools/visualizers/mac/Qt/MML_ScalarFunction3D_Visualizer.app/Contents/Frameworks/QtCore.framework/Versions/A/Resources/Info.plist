@@ -12,16 +12,14 @@
 	<string>org.qt-project.QtCore</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
-	<key>CFBundleName</key>
-	<string></string>
 	<key>CFBundlePackageType</key>
 	<string>FMWK</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleVersion</key>
-	<string>6.10.1</string>
+	<string>6.8.3</string>
 	<key>CFBundleShortVersionString</key>
-	<string>6.10</string>
+	<string>6.8</string>
 	<key>CSResourcesFileMapped</key>
 	<true/>
 </dict>

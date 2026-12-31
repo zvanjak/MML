@@ -142,7 +142,8 @@ namespace MML::Systems
 		/// @brief Compute the legacy finite-time positive-growth heuristic, not a proof of chaos
 		/// @param x0 Initial condition
 		/// @param integrationTime Finite integration duration; convergence must be checked separately
-		/// @return True if the largest estimated exponent exceeds Precision::LyapunovChaosThreshold
+		/// @return True if the largest estimated exponent exceeds Precision::LyapunovChaosThreshold and a deviation
+		///         still grows by more than Precision::LyapunovChaosMinGrowth in the second half of the run
 		bool IsChaotic(const Vector<Type>& x0, Type integrationTime = 500) const {
 			auto result = LyapunovAnalyzer::Compute(_sys, x0, integrationTime);
 			return result.isChaotic;
@@ -158,10 +159,10 @@ namespace MML::Systems
 
 		/// @brief Get the reciprocal detected positive-growth rate, not a certified predictability horizon
 		/// @param x0 Initial condition
-		/// @return 1/λ_max above the growth threshold; otherwise infinity means no reported growth time scale
+		/// @return 1/λ_max if IsChaotic; otherwise infinity means no reported growth time scale
 		Type GetLyapunovTime(const Vector<Type>& x0, Type integrationTime = 500) const {
 			auto result = LyapunovAnalyzer::Compute(_sys, x0, integrationTime);
-			if (result.maxExponent > Precision::LyapunovChaosThreshold)
+			if (result.isChaotic)
 				return MML::Real(1.0) / result.maxExponent;
 			else
 				return std::numeric_limits<Type>::infinity();
@@ -402,7 +403,7 @@ namespace MML::Systems
 			report.isConservative = IsNearlyZero(report.lyapunov.sum, Precision::CoarseTolerance);
 			report.kaplanYorkeDimension = report.lyapunov.kaplanYorkeDimension;
 
-			if (report.lyapunov.maxExponent > Precision::LyapunovChaosThreshold)
+			if (report.isChaotic)
 				report.lyapunovTime = MML::Real(1.0) / report.lyapunov.maxExponent;
 			else
 				report.lyapunovTime = std::numeric_limits<Type>::infinity();
@@ -528,7 +529,7 @@ namespace MML::Systems
 			if (std::isfinite(report.lyapunovTime))
 				ss << "  Reciprocal positive-growth rate (1/λ₁): " << report.lyapunovTime << "\n";
 			else
-				ss << "  No positive-growth time scale reported (threshold not exceeded).\n";
+				ss << "  No positive-growth time scale reported (growth not detected).\n";
 			ss << "    This is not a certified predictability horizon.\n";
 			ss << "\n";
 
@@ -536,7 +537,7 @@ namespace MML::Systems
 			ss << "FINITE-TIME INDICATORS\n";
 			ss << "───────────────────────────────────────────────────────────────\n";
 			ss << "  Finite-time positive growth: " << (report.isChaotic ? "detected" : "not detected")
-				<< " (threshold " << Precision::LyapunovChaosThreshold << ")\n";
+				<< " (threshold " << Precision::LyapunovChaosThreshold << ", sustained in the second half of the run)\n";
 			ss << "    Tangent expansion is not a proof of chaos or a bounded chaotic attractor.\n";
 			ss << "    No boundedness or convergence conclusion follows from these indicators.\n";
 			ss << "  Volume contraction indicator: " << (report.isDissipative ? "detected" : "not detected")

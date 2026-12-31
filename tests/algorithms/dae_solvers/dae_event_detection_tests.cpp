@@ -117,7 +117,16 @@ namespace MML::Tests::Algorithms::DAEEventDetectionTests {
 
 	TEST_CASE("DAE event root budget exhaustion is reported instead of an incoherent event",
 		"[dae][events][MinimalMathLibrary-hrdm]") {
-		TimedEventDAE system(static_cast<MML::Real>(0.3), EventAction::Continue);
+		class CubicEventDAE : public TimedEventDAE {
+		public:
+			using TimedEventDAE::TimedEventDAE;
+			// Nonlinear, because one secant step locates the root of a linear event function
+			Real eventFunction(int i, Real t, const Vector<Real>& x, const Vector<Real>& y) const override {
+				const Real value = TimedEventDAE::eventFunction(i, t, x, y);
+				return value + value * value * value;
+			}
+		};
+		CubicEventDAE system(static_cast<MML::Real>(0.35), EventAction::Continue);
 		Vector<Real> x0{static_cast<MML::Real>(0.0)}, y0{static_cast<MML::Real>(1.0)};
 		DAESolverConfig config = EventTestConfig();
 		config.step_size = static_cast<MML::Real>(1.0);
@@ -140,7 +149,7 @@ namespace MML::Tests::Algorithms::DAEEventDetectionTests {
 				static_cast<MML::Real>(1.0), config, eventConfig);
 			REQUIRE(ok.integration.status == AlgorithmStatus::Success);
 			REQUIRE(ok.events.size() == 1);
-			REQUIRE_THAT(ok.events[0].time, WithinAbs(static_cast<MML::Real>(0.3), TOL(1e-9, 1e-4)));
+			REQUIRE_THAT(ok.events[0].time, WithinAbs(static_cast<MML::Real>(0.35), TOL(1e-9, 1e-4)));
 			REQUIRE_THAT(ok.events[0].differential_state[0], WithinAbs(ok.events[0].time, TOL(1e-9, 1e-4)));
 			REQUIRE_THAT(ok.events[0].event_value, WithinAbs(static_cast<MML::Real>(0.0), eventConfig.event_tolerance));
 		}

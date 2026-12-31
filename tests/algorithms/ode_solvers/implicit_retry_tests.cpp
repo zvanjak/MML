@@ -277,7 +277,9 @@ TEST_CASE("Implicit retries - legacy ODE and detailed APIs share recovery and te
 		REQUIRE(result.newton_iterations > 0);
 		REQUIRE(result.jacobian_evaluations > 0);
 		REQUIRE(result.function_evaluations >= result.jacobian_evaluations);
-		REQUIRE_THROWS_AS(bdf2 ? SolveBDF2(switched, 0, Vector<Real>{1}, 1, Real(1), 1,
+		// In float one iteration of a small step reaches the rounding level, so there is no failure
+		if (std::numeric_limits<Real>::digits > 24)
+			REQUIRE_THROWS_AS(bdf2 ? SolveBDF2(switched, 0, Vector<Real>{1}, 1, Real(1), 1,
 			Precision::DivisionSafetyThreshold)
 			: SolveBackwardEuler(switched, 0, Vector<Real>{1}, 1, Real(1), 1,
 			Precision::DivisionSafetyThreshold), ODESolverError);
@@ -532,7 +534,7 @@ TEST_CASE("Implicit Newton reuse - stiff Van der Pol preserves reference accurac
 		StiffSolverConfig config;
 		// Resolve a second Newton correction in float so this actually exercises reuse.
 		config.step_size = TOL(0.01, 0.025);
-		config.newton_tol = Precision::ZeroTolerance;
+		config.newton_tol = Precision::ZeroTolerance / 2;
 		auto reused = TestBeds::RunStiffBenchmark(problem, method, config, true);
 		config.reuse_jacobian = false;
 		auto full = TestBeds::RunStiffBenchmark(problem, method, config, true);
@@ -608,7 +610,8 @@ TEST_CASE("Implicit Newton reuse - poor contraction refreshes instead of freezin
 	REQUIRE(result.converged);
 	REQUIRE(result.lu_factorizations > 1);
 	REQUIRE(result.lu_factorizations < result.linear_solves);
-	REQUIRE(IsWithinAbs(x[0], std::sqrt(Real(2)), config.newton_tol));
+	// newton_tol is relative to the size of the state
+	REQUIRE(IsWithinRel(x[0], std::sqrt(Real(2)), config.newton_tol));
 }
 
 TEST_CASE("Implicit Newton reuse - refresh policy respects contraction and remaining iterations",

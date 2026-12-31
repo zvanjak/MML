@@ -32,8 +32,8 @@ Calculations are performed in Cartesian and spherical coordinates, along circle 
     // Setting up fields and creating scalar potential and vector force field from predefined functions
     static ScalarFunction<3> pot_cart_exact([](const VectorN<Real, 3> &x_cart) -> Real   { return -Fields::InverseRadialPotentialFieldCart(x_cart); });
     static ScalarFunction<3> pot_spher_exact([](const VectorN<Real, 3> &x_spher) -> Real { return -Fields::InverseRadialPotentialFieldSpher(x_spher); });
-    static VectorFunction<3> force_field_cart_exact([](const VectorN<Real, 3> &x_cart)   { return Fields::InverseRadialPotentialForceFieldCart(x_cart); });
-    static VectorFunction<3> force_field_spher_exact([](const VectorN<Real, 3> &x_spher) { return Fields::InverseRadialPotentialForceFieldSph(x_spher); });
+    static VectorFunction<3> force_field_cart_exact([](const VectorN<Real, 3> &x_cart)   { return Fields::InverseRadialPotentialForceFieldCart(-1, x_cart); });
+    static VectorFunction<3> force_field_spher_exact([](const VectorN<Real, 3> &x_spher) { return Fields::InverseRadialPotentialForceFieldSph(-1, x_spher); });
 
     // if we have only potential, we can numerical calculate force field from it
     static VectorFunction<3> force_field_cart_from_grad{ [](const VectorN<Real, 3> &x_cart)  { return (-1.0) * ScalarFieldOperations::GradientCart<3>(pot_cart_exact, x_cart); }};

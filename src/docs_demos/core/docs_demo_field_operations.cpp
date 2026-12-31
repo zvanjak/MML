@@ -81,7 +81,7 @@ void Docs_Demo_Predefined_Force_Fields()
     
     using namespace Fields;
     
-    // Inverse-square force: F = -k·r/|r|³ (gravitational or Coulomb)
+    // Inverse-square force: F = k·r/|r|³ (Coulomb for k > 0, gravity for k < 0)
     std::cout << "\n1. Inverse Radial Force Field (Cartesian)" << std::endl;
     
     Vec3Cart pos(3.0, 4.0, 0.0);  // Distance 5 from origin
@@ -114,7 +114,7 @@ void Docs_Demo_Predefined_Force_Fields()
     
     std::cout << "  Position: (r=5, θ=π/4, φ=0)" << std::endl;
     std::cout << "  Force: (F_r=" << forceSph[0] << ", F_θ=" << forceSph[1] << ", F_φ=" << forceSph[2] << ")" << std::endl;
-    std::cout << "  Expected: F_r = -1/r² = -0.04, others = 0" << std::endl;
+    std::cout << "  Expected: F_r = 1/r² = 0.04, others = 0" << std::endl;
 }
 
 void Docs_Demo_Predefined_Fields_With_Operations()

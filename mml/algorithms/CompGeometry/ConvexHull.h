@@ -26,10 +26,6 @@ namespace CompGeometry {
 	/// @details Computes the convex hull of a set of 2D points.
 	///          Complexity: O(n log n) time, O(n) space
 	class ConvexHull2D {
-	private:
-		// Use centralized geometry epsilon from Constants
-		static constexpr Real EPSILON = Precision::GeometryEpsilon;
-
 	public:
 		// ========================================================================
 		// Convex Hull - Andrew's Monotone Chain Algorithm
@@ -58,9 +54,9 @@ namespace CompGeometry {
 				return (a.X() < b.X()) || (a.X() == b.X() && a.Y() < b.Y());
 			});
 
-			// Remove duplicates
+			// Remove exact duplicates only: nearby distinct points can all be hull corners
 			auto last = std::unique(points.begin(), points.end(), [](const Point2Cartesian& a, const Point2Cartesian& b) {
-				return std::abs(a.X() - b.X()) < EPSILON && std::abs(a.Y() - b.Y()) < EPSILON;
+				return a.X() == b.X() && a.Y() == b.Y();
 			});
 			points.erase(last, points.end());
 			n = static_cast<int>(points.size());

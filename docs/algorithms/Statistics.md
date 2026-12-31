@@ -65,12 +65,10 @@ apply to construction and every distribution operation, as described below.
 Binomial and negative-binomial CDFs use regularized-beta identities; Poisson
 uses GammaQ. Geometric probabilities, including the one-success negative-binomial
 case, use `log1p`/`expm1` to retain tiny success probabilities. The shared beta
-prefactor also uses `log1p`. Binomial and hypergeometric PMFs evaluate their
-log-binomial coefficients and logarithmic probability assembly in at least
-double precision, narrowing only the final probability to `Real`.
-Hypergeometric CDFs use compensated accumulation of
-the lower or upper tail, bounded by `Precision::DiscreteCdfMaxTerms`; exceeding
-that budget throws `ConvergenceError`. Only roundoff-sized probability-range
+prefactor also uses `log1p`. Poisson, binomial and hypergeometric PMFs use
+Loader's saddle-point form, which avoids differences of large logarithms and so
+stays accurate for counts in the billions. Hypergeometric CDFs add the terms of
+the shorter tail, from the largest one down until they no longer matter. Only roundoff-sized probability-range
 excursions within `Precision::EqualityTolerance` are clamped; detected invalid
 probabilities throw `NumericalMethodError`.
 
@@ -78,7 +76,7 @@ probabilities throw `NumericalMethodError`.
 derived from the number of value bits in `int`. Count arguments are converted
 before additions in gamma/beta expressions, and accumulation stops before
 incrementing an `INT_MAX` endpoint. Existing special-function exhaustion errors
-propagate; these changes do not add large-shape asymptotic kernels.
+propagate.
 
 The runnable counterpart is `Docs_Demo_Statistics_DiscreteBoundaries` in
 `src/docs_demos/algorithms/docs_demo_statistics.cpp`, included in

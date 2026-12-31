@@ -547,6 +547,8 @@ namespace MML
 			if (num_samples == 0) {
 				throw ArgumentError("HitOrMissIntegrator: num_samples must be positive");
 			}
+			if (num_samples > static_cast<size_t>(std::numeric_limits<int>::max()))
+				throw ResourceLimitError("HitOrMissIntegrator: sample count exceeds diagnostic counter range");
 
 			if (seed != 0) {
 				Random::SetSeed(seed);

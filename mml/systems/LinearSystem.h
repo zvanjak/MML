@@ -788,11 +788,22 @@ namespace MML::Systems
 		}
 
 		SolutionStatus ClassifySolution(const Vector<Type>& rhs, int coefficientRank, Magnitude threshold) const {
+			// The threshold belongs to the coefficients. The right-hand side has its own units, so it is
+			// brought to their size first; its scale does not change whether a solution exists.
+			Magnitude matrixSize = 0, rhsSize = 0;
+			for (int row = 0; row < Rows(); ++row) {
+				for (int col = 0; col < Cols(); ++col)
+					matrixSize = std::max(matrixSize, Magnitude(std::abs(_coefficientMatrix(row, col))));
+				rhsSize = std::max(rhsSize, Magnitude(std::abs(rhs[row])));
+			}
+			if (matrixSize == 0)
+				return rhsSize == 0 ? SolutionStatus::Infinite : SolutionStatus::Inconsistent;
+
 			Matrix<Type> augmented(Rows(), Cols() + 1);
 			for (int row = 0; row < Rows(); ++row) {
 				for (int col = 0; col < Cols(); ++col)
 					augmented(row, col) = _coefficientMatrix(row, col);
-				augmented(row, Cols()) = rhs[row];
+				augmented(row, Cols()) = rhsSize == 0 ? Type(0) : Type(rhs[row] / rhsSize * matrixSize);
 			}
 			if (MatrixAlg::Rank(augmented, threshold) > coefficientRank)
 				return SolutionStatus::Inconsistent;

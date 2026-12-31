@@ -56,7 +56,7 @@ namespace MML::RootFinding {
 			if (!std::isfinite(result.function_value)) {
 				result.status = AlgorithmStatus::NumericalInstability;
 				result.error_message = "Non-finite exact-sample residual";
-			} else if (std::abs(result.function_value) <= EffectiveFTolerance(config)) {
+			} else if (std::abs(result.function_value) <= EffectiveFTolerance(config) * candidate.function_scale) {
 				result.converged = true;
 				result.status = AlgorithmStatus::Success;
 			} else {
@@ -88,7 +88,7 @@ namespace MML::RootFinding {
 				result.error_message = "Non-finite tangent candidate residual";
 				return result;
 			}
-			if (std::abs(result.function_value) <= EffectiveFTolerance(config.refinement)) {
+			if (std::abs(result.function_value) <= EffectiveFTolerance(config.refinement) * candidate.function_scale) {
 				result.converged = true;
 				return result;
 			}
@@ -136,6 +136,13 @@ namespace MML::RootFinding {
 				if (candidate.type == RootCandidateType::SignChange) {
 					refinement = FindRootBrentDetailed(counted, candidate.interval.lower,
 						candidate.interval.upper, config.refinement);
+					// The sign also changes at a pole, where the values grow instead of vanishing
+					if (refinement.converged && std::abs(refinement.function_value)
+						> std::max(std::abs(candidate.interval.f_lower), std::abs(candidate.interval.f_upper))) {
+						refinement.converged = false;
+						refinement.status = AlgorithmStatus::ToleranceUnachievable;
+						refinement.error_message = "Sign change at a pole or a jump, not at a root";
+					}
 				} else if (candidate.type == RootCandidateType::ExactSample) {
 					refinement = Detail::RefineExactCandidate(counted, candidate, config.refinement);
 				} else {

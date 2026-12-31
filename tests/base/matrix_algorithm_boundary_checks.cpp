@@ -2,7 +2,6 @@
 #include <mml/base/Matrix/MatrixNM.h>
 #include <mml/base/Matrix/MatrixSym.h>
 #include <mml/base/Matrix/MatrixTriDiag.h>
-#include <mml/base/DifferentialGeometry_base.h>
 
 #if defined(MML_LINEAR_ALG_DIRECT_H) || defined(MML_MATRIX_INVERSION_H) || defined(MML_CONSOLE_PRINTER_H)
 #error Base containers must not depend on inversion algorithms or tools.

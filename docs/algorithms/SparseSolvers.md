@@ -80,6 +80,22 @@ Vector<Real> residual{1, 3};
 block.apply(residual, residual); // (0, 1).
 ```
 
+### Units
+
+The results do not depend on the units of the matrix or of the right-hand side.
+
+- The convergence test is `||r|| < tolerance * ||b|| + absTolerance`. `absTolerance`
+  is in the units of `b` and is zero by default. With a positive value, a right-hand
+  side shorter than it gives the solution zero.
+- `IsSymmetric(tol)` compares `|a_ij - a_ji|` with the largest magnitude in row `i`
+  or row `j`, whichever is smaller.
+- Jacobi replaces only a zero diagonal element with one, and ILU(0) divides by every
+  nonzero pivot, however small.
+- GMRES applies its preconditioner on the right side, so it stops by the residual of
+  the system itself. For a singular matrix it reports `NumericalInstability` and keeps
+  the best iterate.
+- `solvePoisson2D(nx, ny, f)` uses the spacings `1/(nx-1)` and `1/(ny-1)`.
+
 ### Zero-guess result payload
 
 `solver.solve(A, b)` now moves its computed vector into `result.solution`,

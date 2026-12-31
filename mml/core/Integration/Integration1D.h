@@ -151,12 +151,24 @@ namespace MML
 			if (!std::isnan(error)) RequireFinite(error, "Integration error");
 			IntegrationResult result(value, error, iteration, converged, !std::isnan(error));
 			result.function_evaluations = quadrature._evaluations;
+			result.absolute_integral = quadrature._currAbsSum;
 			if (!converged) {
 				result.status = AlgorithmStatus::MaxIterationsExceeded;
 				result.error_message = "Integration refinement budget exhausted before tolerance was met";
 			}
 			if (quadrature._progress) Adopt(*quadrature._progress, result, "Integration");
 			return result;
+		}
+
+		/// Check one intermediate level and report progress. The result itself is built only if someone reads it.
+		template<class Quadrature>
+		void CheckRefinement(Quadrature& quadrature, Real value, Real error, int iteration) {
+			if (quadrature._progress) {
+				static_cast<void>(RefinementResult(quadrature, value, error, iteration, false));
+				return;
+			}
+			RequireFinite(value, "Integration refinement");
+			if (!std::isnan(error)) RequireFinite(error, "Integration error");
 		}
 
 		template<RealFunctionCallable Function>
@@ -182,7 +194,7 @@ namespace MML
 				}
 
 				last_error = j > 0 ? std::abs(currSum - oldSum) : NoEstimate;
-				static_cast<void>(RefinementResult(t, currSum, last_error, j + 1, false));
+				CheckRefinement(t, currSum, last_error, j + 1);
 				oldSum = currSum;
 			}
 			return RefinementResult(t, currSum, last_error, j, false);
@@ -213,11 +225,46 @@ namespace MML
 				}
 
 				last_error = j > 0 ? std::abs(currSum - oldSum) : NoEstimate;
-				static_cast<void>(RefinementResult(t, currSum, last_error, j + 1, false));
+				CheckRefinement(t, currSum, last_error, j + 1);
 				oldSum = currSum;
 				ost = st;
 			}
 			return RefinementResult(t, currSum, last_error, j, false);
+		}
+
+		/// Polynomial through count values s at the step parameters h, starting at first, extrapolated to h = 0
+		/// (Neville's algorithm). Returns the value and the last correction.
+		inline std::pair<Real, Real> ExtrapolateToZeroStep(const std::vector<Real>& h, const std::vector<Real>& s,
+			int first, int count) {
+			std::vector<Real> c(s.begin() + first, s.begin() + first + count), d(c);
+			int ns = count - 1;		// the step parameters decrease, so the last one is nearest to zero
+			Real value = s[first + ns--], correction = 0;
+			for (int m = 1; m < count; m++) {
+				for (int i = 0; i < count - m; i++) {
+					const Real ho = h[first + i], hp = h[first + i + m];
+					const Real slope = (c[i + 1] - d[i]) / (ho - hp);
+					d[i] = hp * slope;
+					c[i] = ho * slope;
+				}
+				correction = 2 * (ns + 1) < count - m ? c[ns + 1] : d[ns--];
+				value += correction;
+			}
+			return {value, correction};
+		}
+
+		/// One Romberg level: extrapolates the last K sums. The error estimate is the larger of the last correction
+		/// and the change since the previous level. The correction alone is far too small when the integrand is not
+		/// smooth, because the error then does not follow the powers of h that the polynomial assumes.
+		/// @return false while there are fewer than K sums
+		inline bool RefineExtrapolation(const std::vector<Real>& h, const std::vector<Real>& s, int level, int K,
+			Real& value, Real& error) {
+			if (level < K - 2) return false;
+			const Real previous = value;
+			const auto [extrapolated, correction] = ExtrapolateToZeroStep(h, s, std::max(0, level - K + 1), std::min(K, level + 1));
+			value = extrapolated;
+			if (level < K - 1) return false;
+			error = std::max(std::abs(correction), std::abs(value - previous));
+			return true;
 		}
 
 		template<RealFunctionCallable Function>
@@ -237,73 +284,25 @@ namespace MML
 			TrapIntegratorCallable<Function> trap(func, a, b, progress, checkFinite);
 
 			Real ss = 0.0;
-			Real dss = 0.0;
+			Real error = NoEstimate;
 
 			for (int j = 0; j < JMAX; j++)
 			{
 				s[j] = trap.next();
-				static_cast<void>(RefinementResult(trap, s[j], NoEstimate, j + 1, false));
+				CheckRefinement(trap, s[j], NoEstimate, j + 1);
 
-				if (j >= K - 1)
+				if (RefineExtrapolation(h, s, j, K, ss, error))
 				{
-					std::vector<Real> c(K), d(K);
-
-					int ns = 0;
-					Real dif = std::abs(h[j - K + 1]);
-
-					for (int i = 0; i < K; i++)
-					{
-						Real dift = std::abs(h[j - K + 1 + i]);
-						if (dift < dif)
-						{
-							ns = i;
-							dif = dift;
-						}
-						c[i] = s[j - K + 1 + i];
-						d[i] = s[j - K + 1 + i];
-					}
-
-					ss = s[j - K + 1 + ns];
-					ns--;
-
-					for (int m = 1; m < K; m++)
-					{
-						for (int i = 0; i < K - m; i++)
-						{
-							Real ho = h[j - K + 1 + i];
-							Real hp = h[j - K + 1 + i + m];
-							Real w = c[i + 1] - d[i];
-							Real den = ho - hp;
-
-							if (std::abs(den) < Precision::DivisionSafetyThreshold)
-							{
-								return RefinementResult(trap, ss, std::abs(dss), j + 1, false);
-							}
-
-							den = w / den;
-							d[i] = hp * den;
-							c[i] = ho * den;
-						}
-
-						if (2 * (ns + 1) < (K - m))
-							dss = c[ns + 1];
-						else
-							dss = d[ns--];
-
-						ss += dss;
-					}
-					if (std::abs(dss) <= trap.tolerance(eps))
-					{
-						return RefinementResult(trap, ss, std::abs(dss), j + 1, true);
-					}
-					static_cast<void>(RefinementResult(trap, ss, std::abs(dss), j + 1, false));
+					if (error <= trap.tolerance(eps))
+						return RefinementResult(trap, ss, error, j + 1, true);
+					CheckRefinement(trap, ss, error, j + 1);
 				}
 
 				h[j + 1] = MML::Real(0.25) * h[j];
 			}
 
 			return JMAX < K ? RefinementResult(trap, s.back(), NoEstimate, JMAX, false)
-				: RefinementResult(trap, ss, std::abs(dss), JMAX, false);
+				: RefinementResult(trap, ss, error, JMAX, false);
 		}
 
 		template<RealFunctionCallable Function>
@@ -1034,6 +1033,8 @@ namespace MML
 
 		struct NestedErrors {
 			Real maximum = 0;
+			Real meanAbsolute = 0;		// mean inner integral of |f|, NaN if an inner rule does not compute it
+			int observed = 0;
 			bool allEstimated = true;
 			AlgorithmStatus failure = AlgorithmStatus::Completed;
 			std::string message;
@@ -1045,6 +1046,8 @@ namespace MML
 				}
 				allEstimated = allEstimated && inner.error_estimated;
 				if (inner.error_estimated) maximum = std::max(maximum, inner.error_estimate);
+				if (observed < std::numeric_limits<int>::max()) ++observed;
+				meanAbsolute += (inner.absolute_integral - meanAbsolute) / Real(observed);
 			}
 			void Combine(IntegrationResult& result, Real a, Real b, IntegrationMethod method) const {
 				if (result.error_estimated && allEstimated) {
@@ -1054,13 +1057,17 @@ namespace MML
 					result.error_estimated = false;
 					result.error_estimate = NoEstimate;
 				}
+				// The tolerance refers to the integral of |f|, as on every single axis. Relative to the value
+				// alone, an integral that is zero by symmetry could never succeed.
+				const Real absolute = Product({2, std::abs(HalfWidth(a, b)), meanAbsolute});
+				const Real scale = std::isfinite(absolute) ? std::max(absolute, std::abs(result.value)) : std::abs(result.value);
+				result.absolute_integral = absolute;
 				if (!MML::IsUsable(failure)) {
 					result.status = failure;
 					result.converged = false;
 					result.error_message = "Nested integration: " + message;
 				} else if (result.converged && (!result.error_estimated ||
-					result.error_estimate > MethodTolerance(method) * std::abs(result.value) +
-						Precision::IntegrationRoundoffFloorScale * std::abs(result.value))) {
+					result.error_estimate > (MethodTolerance(method) + Precision::IntegrationRoundoffFloorScale) * scale)) {
 					result.status = AlgorithmStatus::MaxIterationsExceeded;
 					result.converged = false;
 					result.error_message = "Nested integration aggregate uncertainty exceeds the requested accuracy";

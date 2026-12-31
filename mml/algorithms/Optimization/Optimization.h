@@ -218,7 +218,7 @@ namespace MML {
 		///
 		/// SAFEGUARDS:
 		/// - GLIMIT (100x interval) prevents unbounded expansion
-		/// - TINY prevents division by zero in parabolic step
+		/// - TINY prevents division by zero in parabolic step (relative to the function values)
 		/// - Various geometric checks ensure monotonic progress
 		///
 		/// COMPLEXITY:
@@ -243,7 +243,7 @@ namespace MML {
 			
 			const Real GOLD = Constants::GoldenRatio; // Golden ratio (1 + sqrt(5)) / 2
 			const Real GLIMIT = 100.0;	// Maximum magnification for parabolic step
-			const Real TINY = Precision::DivisionSafetyThreshold;	// Small number to prevent division by zero
+			const Real TINY = Precision::DivisionSafetyThreshold;	// Relative size of q - r that counts as zero
 
 			MinimumBracket result;
 			result.ax = a;
@@ -288,9 +288,10 @@ namespace MML {
 				// Parabolic extrapolation to find potential minimum
 				Real r = (result.bx - result.ax) * (result.fb - result.fc);
 				Real q = (result.bx - result.cx) * (result.fb - result.fa);
-				Real u = result.bx - ((result.bx - result.cx) * q - (result.bx - result.ax) * r) /
-										 (MML::Real(2.0) * std::copysign(std::max(std::abs(q - r), TINY), q - r));
 				Real ulim = result.bx + GLIMIT * (result.cx - result.bx);
+				Real u = result.cx + GOLD * (result.cx - result.bx);
+				if (std::abs(q - r) > TINY * std::max(std::abs(q), std::abs(r)))
+					u = result.bx - ((result.bx - result.cx) * (q / (q - r)) - (result.bx - result.ax) * (r / (q - r))) / MML::Real(2.0);
 
 				// Test various possibilities for u
 				if ((result.bx - u) * (u - result.cx) > 0.0) {

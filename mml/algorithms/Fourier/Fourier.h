@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <limits>
 #include <cstdint>
+#include <vector>
 #include <new>
 #include <type_traits>
 #include <stdexcept>
@@ -84,6 +85,14 @@ namespace MML::Fourier
 	///////////////////////////////////////////////////////////////////////////////////////////
 	namespace FourierDetail
 	{
+		/// exp(sign * 2*pi*i * numerator / denominator) for numerator >= 0. Reducing the integer first
+		/// keeps full accuracy for any numerator.
+		inline Complex UnitRoot(long long numerator, long long denominator, int sign) {
+			const Real angle = sign * MML::Real(2.0) * Constants::PI
+				* (static_cast<Real>(numerator % denominator) / static_cast<Real>(denominator));
+			return Complex(std::cos(angle), std::sin(angle));
+		}
+
 		inline void ValidateNormalization(TransformNormalization normalization)
 		{
 			switch (normalization) {
@@ -285,7 +294,7 @@ namespace MML::Fourier
 				}
 			}
 			int exponent = 0;
-			std::frexp(largest, &exponent);
+			static_cast<void>(std::frexp(largest, &exponent));
 			return std::max(0, exponent + growthExponent - std::numeric_limits<Real>::max_exponent);
 		}
 
@@ -443,13 +452,11 @@ namespace MML::Fourier
 			const int inputShift = FourierDetail::TransformInputShift(data, FourierDetail::CeilLog2(N) + 2);
 
 			Vector<Complex> result(N);
-			const Real two_pi = 2.0 * Constants::PI;
 
 			for (int k = 0; k < N; k++) {
 				Complex sum(0.0, 0.0);
 				for (int n = 0; n < N; n++) {
-					Real angle = -two_pi * k * n / N;
-					Complex twiddle(std::cos(angle), std::sin(angle));
+					const Complex twiddle = FourierDetail::UnitRoot(static_cast<long long>(k) * n, N, -1);
 					sum += FourierDetail::ScalePowerOfTwo(data[n], -inputShift) * twiddle;
 				}
 				result[k] = sum;
@@ -491,13 +498,11 @@ namespace MML::Fourier
 			const int inputShift = FourierDetail::TransformInputShift(spectrum, FourierDetail::CeilLog2(N) + 2);
 
 			Vector<Complex> result(N);
-			const Real two_pi = 2.0 * Constants::PI;
 
 			for (int n = 0; n < N; n++) {
 				Complex sum(0.0, 0.0);
 				for (int k = 0; k < N; k++) {
-					Real angle = two_pi * k * n / N; // Positive sign for inverse
-					Complex twiddle(std::cos(angle), std::sin(angle));
+					const Complex twiddle = FourierDetail::UnitRoot(static_cast<long long>(k) * n, N, 1); // Positive sign for inverse
 					sum += FourierDetail::ScalePowerOfTwo(spectrum[k], -inputShift) * twiddle;
 				}
 				result[n] = sum;
@@ -540,11 +545,9 @@ namespace MML::Fourier
 			FourierValidation::ValidateIndex(k, N, "DFT::ComputeBin");
 
 			Complex sum(0.0, 0.0);
-			const Real two_pi = 2.0 * Constants::PI;
 
 			for (int n = 0; n < N; n++) {
-				Real angle = -two_pi * k * n / N;
-				Complex twiddle(std::cos(angle), std::sin(angle));
+				const Complex twiddle = FourierDetail::UnitRoot(static_cast<long long>(k) * n, N, -1);
 				sum += data[n] * twiddle;
 			}
 
@@ -674,17 +677,21 @@ namespace MML::Fourier
 			// Bit-reversal permutation
 			BitReversalPermute(data);
 
+			// Twiddle factors exp(-isign*2*pi*i*k/n), each computed directly: repeated multiplication
+			// by one root would add an error proportional to n.
+			const int half = n / 2;
+			std::vector<Complex> twiddles(half);
+			for (int k = 0; k < half; k++)
+				twiddles[k] = FourierDetail::UnitRoot(k, n, -isign);
+
 			// Cooley-Tukey FFT with iterative decimation-in-time
 			int mmax = 1;
 			while (n > mmax) {
 				int istep = mmax << 1;											// istep = 2 * mmax
-				Real theta = -isign * Constants::PI / mmax; // Negative sign for DIT
-
-				// Complex exponential for twiddle factor
-				Complex wp(std::cos(theta), std::sin(theta));
-				Complex w(1.0, 0.0);
+				const int stride = half / mmax;
 
 				for (int m = 0; m < mmax; m++) {
+					const Complex w = twiddles[m * stride];
 					for (int i = m; i < n; i += istep) {
 						int j = i + mmax;
 
@@ -694,7 +701,6 @@ namespace MML::Fourier
 						data[j] = u - temp;
 						data[i] = u + temp;
 					}
-					w *= wp; // Update twiddle factor
 				}
 				mmax = istep;
 			}
@@ -706,12 +712,14 @@ namespace MML::Fourier
 			const int convolutionSize = FourierDetail::BluesteinSize(n);
 			Vector<Complex> chirpedData(convolutionSize, Complex(0.0, 0.0));
 			Vector<Complex> chirpKernel(convolutionSize, Complex(0.0, 0.0));
+			// exp(isign*pi*i*index^2/n), with index^2 reduced exactly: the plain angle grows to pi*n
+			auto chirp = [n, isign](int index) {
+				return FourierDetail::UnitRoot(static_cast<long long>(index) * index, 2LL * n, isign);
+			};
 
 			for (int index = 0; index < n; index++) {
-				const Real angle = isign * Constants::PI *
-					(static_cast<Real>(index) * static_cast<Real>(index) / n);
-				const Complex inputChirp(std::cos(angle), -std::sin(angle));
-				const Complex convolutionChirp(std::cos(angle), std::sin(angle));
+				const Complex convolutionChirp = chirp(index);
+				const Complex inputChirp = std::conj(convolutionChirp);
 				chirpedData[index] = data[index] * inputChirp;
 				chirpKernel[index] = convolutionChirp;
 				if (index != 0)
@@ -726,9 +734,7 @@ namespace MML::Fourier
 
 			const Real inverseConvolutionSize = MML::Real(1.0) / convolutionSize;
 			for (int index = 0; index < n; index++) {
-				const Real angle = isign * Constants::PI *
-					(static_cast<Real>(index) * static_cast<Real>(index) / n);
-				const Complex outputChirp(std::cos(angle), -std::sin(angle));
+				const Complex outputChirp = std::conj(chirp(index));
 				data[index] = chirpedData[index] * outputChirp * inverseConvolutionSize;
 			}
 		}

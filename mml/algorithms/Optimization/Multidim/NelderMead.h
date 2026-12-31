@@ -36,6 +36,11 @@ namespace MML::Optimization {
      * - Contraction: If reflection is bad, try a point between worst and centroid
      * - Shrink: If all else fails, shrink the simplex toward the best point
      * 
+     * Converges when both the function values at the vertices and the vertices themselves are
+     * close together, and a restart from the minimum found brings no improvement. Equal values
+     * alone are not enough: they also occur when the simplex lies around the minimum, and a
+     * simplex can collapse before it reaches the minimum.
+     * 
      * Standard coefficients:
      * - alpha = 1.0 (reflection coefficient)
      * - gamma = 2.0 (expansion coefficient)
@@ -148,24 +153,14 @@ namespace MML::Optimization {
 						"] must be finite and non-zero");
 			}
 
-			// Create initial simplex: N+1 vertices
-			_ndim = N;
-			_mpts = N + 1;
-			_p = Matrix<Real>(_mpts, _ndim);
-			_y = Vector<Real>(_mpts);
-
-			// First vertex is the starting point
-			for (int j = 0; j < _ndim; ++j)
-				_p(0, j) = start[j];
-
-			// Other vertices: perturb one coordinate at a time
-			for (int i = 1; i <= _ndim; ++i) {
-				for (int j = 0; j < _ndim; ++j)
-					_p(i, j) = start[j];
-				_p(i, i - 1) += deltas[i - 1];
-			}
-
-			return MinimizeFromSimplex(func);
+			return MinimizeWithRestarts<N>(func, start, [&deltas](const VectorN<Real, N>& point) {
+				// The first vertex is the point, the others perturb one coordinate at a time
+				Matrix<Real> simplex(N + 1, N);
+				for (int i = 0; i <= N; ++i)
+					for (int j = 0; j < N; ++j)
+						simplex(i, j) = point[j] + (i == j + 1 ? deltas[j] : Real(0));
+				return simplex;
+			});
 		}
 
 		///////////////////////////////////////////////////////////////////////////
@@ -195,32 +190,97 @@ namespace MML::Optimization {
 				}
 			}
 
+			VectorN<Real, N> start;
+			for (int j = 0; j < N; ++j)
+				start[j] = simplex(0, j);
+			return MinimizeWithRestarts<N>(func, start, [&](const VectorN<Real, N>& point) {
+				// The same simplex, moved to the point
+				Matrix<Real> moved(N + 1, N);
+				for (int i = 0; i <= N; ++i)
+					for (int j = 0; j < N; ++j)
+						moved(i, j) = simplex(i, j) + (point[j] - start[j]);
+				return moved;
+			});
+		}
+
+		/**
+         * @brief Minimize with a simplex that is created again around each minimum found
+         * @tparam N Dimension of the problem
+         * @param func Scalar function to minimize
+         * @param start Starting point
+         * @param createSimplex Function that returns the (N+1) x N simplex for a given point, which
+         *                      should be its first vertex
+         * @return Minimization result
+         */
+		template<int N, class CreateSimplex>
+		MultidimOptimizationResult MinimizeWithRestarts(const IScalarFunction<N>& func, const VectorN<Real, N>& start,
+				CreateSimplex createSimplex) {
+			// Validate tolerance
+			ValidateMultidimTolerance(_ftol, "NelderMead");
+			if (_maxIter <= 0)
+				throw MultidimOptimizationInputError("NelderMead: maxIter must be positive");
+			_nfunc = 0;
 			_ndim = N;
 			_mpts = N + 1;
-			_p = simplex;
-			_y = Vector<Real>(_mpts);
 
-			return MinimizeFromSimplex(func);
+			AlgorithmTimer timer;
+			MultidimOptimizationResult result = MinimizeFromSimplex(func, createSimplex(start), 0);
+			while (result.converged) {
+				const MultidimOptimizationResult previous = result;
+				VectorN<Real, N> best;
+				for (int j = 0; j < N; ++j)
+					best[j] = previous.xmin[j];
+				result = MinimizeFromSimplex(func, createSimplex(best), previous.iterations);
+				const bool improved = MML::Real(2.0) * (previous.fmin - result.fmin) >
+					_ftol * (std::abs(previous.fmin) + std::abs(result.fmin) + ValueFloor());
+				if (!(result.fmin < previous.fmin)) {
+					result.xmin = previous.xmin;
+					result.fmin = previous.fmin;
+				}
+				if (!improved) break;
+			}
+			result.elapsed_time_ms = timer.elapsed_ms();
+			return result;
 		}
 
 	private:
 		///////////////////////////////////////////////////////////////////////////
 		///                   Core Nelder-Mead Algorithm                        ///
 		///////////////////////////////////////////////////////////////////////////
+		/// Added to the function values, so that a minimum with the value 0 can converge
+		static Real ValueFloor() { return std::max(Precision::EqualityTolerance, Precision::Eps); }
+
+		/// Whether all vertices are close to the best one
+		bool IsSimplexSmall(int ilo) const {
+			const Real tolerance = std::sqrt(_ftol);
+			for (int i = 0; i < _mpts; ++i)
+				for (int j = 0; j < _ndim; ++j)
+					if (std::abs(_p(i, j) - _p(ilo, j)) > tolerance * std::max(MML::Real(1.0), std::abs(_p(ilo, j))))
+						return false;
+			return true;
+		}
+
+		/// Whether the vertices are so close that rounding decides where the next ones go. The simplex
+		/// cannot get smaller then, even if the rounding errors of the function are above the tolerance.
+		bool IsSimplexAtResolution(int ilo) const {
+			for (int i = 0; i < _mpts; ++i)
+				for (int j = 0; j < _ndim; ++j)
+					if (std::abs(_p(i, j) - _p(ilo, j)) > 4 * Precision::Eps * std::abs(_p(ilo, j)))
+						return false;
+			return true;
+		}
+
 		template<int N>
-		MultidimOptimizationResult MinimizeFromSimplex(const IScalarFunction<N>& func) {
-			// Validate tolerance
-			ValidateMultidimTolerance(_ftol, "NelderMead");
-			if (_maxIter <= 0)
-				throw MultidimOptimizationInputError("NelderMead: maxIter must be positive");
-			
-			const Real tiny = std::max(Precision::EqualityTolerance, Precision::Eps);
-			AlgorithmTimer timer;
+		MultidimOptimizationResult MinimizeFromSimplex(const IScalarFunction<N>& func, const Matrix<Real>& simplex,
+				int firstIteration) {
+			_p = simplex;
+			_y = Vector<Real>(_mpts);
+
+			const Real tiny = ValueFloor();
 			const auto makeResult = [&](const Vector<Real>& point, Real value, int iterations, bool converged) {
 				MultidimOptimizationResult output(point, value, iterations, converged);
 				output.function_evaluations = _nfunc;
 				output.algorithm_name = "NelderMead";
-				output.elapsed_time_ms = timer.elapsed_ms();
 				const auto extremes = std::minmax_element(_y.begin(), _y.end());
 				output.achieved_tolerance =
 					static_cast<MML::Real>(2.0) * std::abs(*extremes.second - *extremes.first) / (std::abs(*extremes.second) + std::abs(*extremes.first) + tiny);
@@ -242,7 +302,7 @@ namespace MML::Optimization {
 			GetPsum(psum);
 
 			// Main iteration loop
-			for (int iter = 0; iter < _maxIter; ++iter) {
+			for (int iter = firstIteration; iter < _maxIter; ++iter) {
 				// Find lowest (best), highest (worst), and next-highest
 				ilo = 0;
 				if (_y[0] > _y[1]) {
@@ -267,7 +327,7 @@ namespace MML::Optimization {
 				// Check convergence
 				Real rtol = MML::Real(2.0) * std::abs(_y[ihi] - _y[ilo]) / (std::abs(_y[ihi]) + std::abs(_y[ilo]) + tiny);
 
-				if (rtol < _ftol) {
+				if ((rtol < _ftol && IsSimplexSmall(ilo)) || IsSimplexAtResolution(ilo)) {
 					// Converged - swap best to position 0
 					std::swap(_y[0], _y[ilo]);
 					for (int j = 0; j < _ndim; ++j) {
@@ -293,7 +353,7 @@ namespace MML::Optimization {
 				// Try reflection
 				Real ytry = Amotry<N>(psum, ihi, -ALPHA, func);
 
-				if (ytry <= _y[ilo]) {
+				if (ytry < _y[ilo]) {
 					// Reflection is better than best - try expansion
 					ytry = Amotry<N>(psum, ihi, GAMMA, func);
 				} else if (ytry >= _y[inhi]) {

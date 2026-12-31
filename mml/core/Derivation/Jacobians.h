@@ -51,12 +51,12 @@ namespace MML
 				Real inner = plus1 - minus1, outer = minus2 - plus2;
 				int exponent;
 				if (std::isfinite(inner) && std::isfinite(outer)) {
-					std::frexp(std::max(std::abs(inner), std::abs(outer)), &exponent);
+					static_cast<void>(std::frexp(std::max(std::abs(inner), std::abs(outer)), &exponent));
 					inner = std::scalbn(inner, -exponent);
 					outer = std::scalbn(outer, -exponent);
 				}
 				else {
-					std::frexp(std::max({std::abs(plus2), std::abs(plus1), std::abs(minus1), std::abs(minus2)}), &exponent);
+					static_cast<void>(std::frexp(std::max({std::abs(plus2), std::abs(plus1), std::abs(minus1), std::abs(minus2)}), &exponent));
 					inner = std::scalbn(plus1, -exponent) - std::scalbn(minus1, -exponent);
 					outer = std::scalbn(minus2, -exponent) - std::scalbn(plus2, -exponent);
 				}
@@ -73,7 +73,8 @@ namespace MML
 					throw ArgumentError("Jacobian partial: invalid function or index");
 				ValidateJacobianPoint(pos);
 				if (h == 0)
-					h = std::pow(std::numeric_limits<Real>::epsilon(), Real(1) / (Order + 1));
+					h = std::pow(std::numeric_limits<Real>::epsilon(), Real(1) / (Order + 1))
+						* std::max(Real(1), std::abs(pos[derivIndex]));
 				ValidateJacobianStencil(pos[derivIndex], h, Order == 4 ? 2 : 1);
 				Vector<Real> point = pos;
 				int outputSize = -1;

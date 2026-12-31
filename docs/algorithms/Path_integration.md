@@ -10,11 +10,11 @@ Comprehensive toolkit for **line integrals, curve lengths, and work integrals** 
 - **Scalar Line Integrals**: ∫_C f ds (scalar field along curve)
 - **Vector Line Integrals**: ∫_C **F**·d**r** (work, circulation)
 
-**Implementation**: Static methods in `PathIntegration` backed by the unified 1D integration API. Trapezoidal integration remains the default, with Simpson, Romberg, Gauss-10, and Gauss-Kronrod 21 available explicitly.
+**Implementation**: Static methods in `PathIntegration` with an adaptive Gauss-Kronrod rule as the default. The trapezoidal, Simpson, Romberg, Gauss-10, and Gauss-Kronrod 21 rules of the unified 1D integration API are available explicitly.
 
 ## Quick Reference
 
-For vector work integrals, trapezoidal-based refinement uses the sampled
+For vector work integrals, refinement uses the sampled
 `||F||_2 * ||r'||_2` scale when assessing cancellation and roundoff. Cancellation
 inside `F dot r'` therefore does not turn finite-difference noise into an
 unattainable relative target for an analytically zero closed-loop integral.
@@ -185,9 +185,8 @@ namespace MML {
         static Real ParametricCurveLength(   // value, throws ConvergenceError if not usable; ParametricCurveLengthDetailed(...) returns IntegrationResult
             const IParametricCurve<N>& curve,
             Real a, Real b,
-            IntegrationMethod method = TRAP,
-            Real eps = Defaults::TrapezoidIntegrationEPS
-        );
+            Real eps = Defaults::LineIntegralPrecision
+        );   // also (curve, ..., a, b, IntegrationMethod method, Real eps = Defaults::TrapezoidIntegrationEPS)
         
         // Mass with variable density
         template<int N>
@@ -195,9 +194,8 @@ namespace MML {
             const IParametricCurve<N>& curve,
             const IRealFunction& density,
             Real a, Real b,
-            IntegrationMethod method = TRAP,
-            Real eps = Defaults::TrapezoidIntegrationEPS
-        );
+            Real eps = Defaults::LineIntegralPrecision
+        );   // also (curve, ..., a, b, IntegrationMethod method, Real eps = Defaults::TrapezoidIntegrationEPS)
         
         // Scalar line integral: ∫_C f ds
         static Real LineIntegral(   // value, throws ConvergenceError if not usable; LineIntegralDetailed(...) returns IntegrationResult
@@ -247,27 +245,27 @@ static Real ParametricCurveLength(   // value, throws ConvergenceError if not us
     const IParametricCurve<N>& curve,
     Real a,
     Real b,
-    IntegrationMethod method = TRAP,
-    Real eps = Defaults::TrapezoidIntegrationEPS
+    Real eps = Defaults::LineIntegralPrecision
 );
+// Classic rules: (curve, ..., a, b, IntegrationMethod method, Real eps = Defaults::TrapezoidIntegrationEPS)
 ```
 
 **Parameters**:
 - `curve`: Parametric curve **r**(t)
 - `a`, `b`: Parameter range [a, b]
-- `method`: Numerical integration method
-- `eps`: Relative precision for adaptive methods
+- `eps`: Relative precision
+- `method`: Optional parameter of the second overload; selects a classic rule instead of the adaptive one
 
 **Returns**: Arc length L = ∫[a,b] |**r**'(t)| dt
 
-**Implementation**:
+**Integrand of the classic rules** (simplified; see [With Derivation Module](#with-derivation-module)):
 ```cpp
 // Helper function for integrand
 class HelperCurveLen : public IRealFunction {
     const IParametricCurve<N>& _curve;
 public:
     Real operator()(Real t) const {
-        auto tangent = Derivation::DeriveCurve<N>(_curve, t, nullptr);
+        auto tangent = Tangent<N>(_curve, t, _lower, _upper);
         return tangent.NormL2();  // |r'(t)|
     }
 };
@@ -304,28 +302,28 @@ static Real ParametricCurveMass(   // value, throws ConvergenceError if not usab
     const IRealFunction& density,
     Real a,
     Real b,
-    IntegrationMethod method = TRAP,
-    Real eps = Defaults::TrapezoidIntegrationEPS
+    Real eps = Defaults::LineIntegralPrecision
 );
+// Classic rules: (curve, ..., a, b, IntegrationMethod method, Real eps = Defaults::TrapezoidIntegrationEPS)
 ```
 
 **Parameters**:
 - `curve`: Parametric curve **r**(t)
 - `density`: Linear density function ρ(t)
 - `a`, `b`: Parameter range
-- `method`: Numerical integration method
-- `eps`: Relative precision for adaptive methods
+- `eps`: Relative precision
+- `method`: Optional parameter of the second overload; selects a classic rule instead of the adaptive one
 
 **Returns**: M = ∫[a,b] ρ(t) |**r**'(t)| dt
 
-**Implementation**:
+**Integrand of the classic rules** (simplified; see [With Derivation Module](#with-derivation-module)):
 ```cpp
 class HelperCurveMass : public IRealFunction {
     const IParametricCurve<N>& _curve;
     const IRealFunction& _density;
 public:
     Real operator()(Real t) const {
-        auto tangent = Derivation::DeriveCurve<N>(_curve, t, nullptr);
+        auto tangent = Tangent<N>(_curve, t, _lower, _upper);
         return tangent.NormL2() * _density(t);
     }
 };
@@ -369,14 +367,14 @@ static Real LineIntegral(   // value, throws ConvergenceError if not usable; Lin
 
 **Returns**: ∫_C f ds = ∫[t1,t2] f(**r**(t)) |**r**'(t)| dt
 
-**Implementation**:
+**Integrand of the classic rules** (simplified; see [With Derivation Module](#with-derivation-module)):
 ```cpp
 class HelperLineIntegralScalarFunc : public IRealFunction {
     const IScalarFunction<N>& _scalar_field;
     const IParametricCurve<N>& _curve;
 public:
     Real operator()(Real t) const {
-        auto tangent = Derivation::DeriveCurve<N>(_curve, t, nullptr);
+        auto tangent = Tangent<N>(_curve, t, _lower, _upper);
         auto field_val = _scalar_field(_curve(t));
         return field_val * tangent.NormL2();
     }
@@ -425,14 +423,14 @@ static Real LineIntegral(   // value, throws ConvergenceError if not usable; Lin
 
 **Returns**: ∫_C **F**·d**r** = ∫[t1,t2] **F**(**r**(t)) · **r**'(t) dt
 
-**Implementation**:
+**Integrand of the classic rules** (simplified; see [With Derivation Module](#with-derivation-module)):
 ```cpp
 class HelperLineIntegralVectorFunc : public IRealFunction {
     const IVectorFunction<N>& _vector_field;
     const IParametricCurve<N>& _curve;
 public:
     Real operator()(Real t) const {
-        auto tangent = Derivation::DeriveCurve<N>(_curve, t, nullptr);
+        auto tangent = Tangent<N>(_curve, t, _lower, _upper);
         auto field = _vector_field(_curve(t));
         return Utils::ScalarProduct<N>(tangent, field);  // F·r'
     }
@@ -785,17 +783,15 @@ Real length = PathIntegration::ParametricCurveLength(circle3D, 0, 2*Constants::P
 
 ### With Derivation Module
 
-**PathIntegration uses** `Derivation::DeriveCurve` for tangent vectors:
+The default adaptive rule needs no step for numerical derivatives. On every part of the path it takes the
+points of the curve at the nodes of the Gauss-Kronrod rule, and the tangent is the derivative of the polynomial
+through these points. Dividing the path where the error is large makes the tangents accurate too. The curve is
+evaluated only inside the requested range, so `y = sqrt(1 - x^2)` on `[-1, 1]` works.
 
-```cpp
-// Internal helper (simplified):
-auto tangent = Derivation::DeriveCurve<N>(curve, t, nullptr);
-Real ds = tangent.NormL2();  // Arc length element
-```
+The classic rules (`TRAP`, `SIMPSON`, ...) use differences that find their own step and stay inside the range.
+They evaluate the tangent at the ends of the range, so they fail where it is infinite.
 
-**Numerical differentiation** → automatic, no analytical derivative needed!
-
-**Accuracy**: Controlled by `Derivation` settings (typically 1e-6)
+Curves that implement `ICurveDerivativeProvider` supply exact tangents to both.
 
 ### With FieldOperations
 
@@ -810,7 +806,7 @@ ScalarFunction<3> potential([](const VectorN<Real,3>& r) {
 
 // Force = -∇φ (automatically computed)
 VectorFunction<3> force([&potential](const VectorN<Real,3>& r) {
-    return ScalarFieldOperations::GradientCart(potential, r);
+    return VectorN<Real,3>(-1.0 * ScalarFieldOperations::GradientCart<3>(potential, r));
 });
 
 // Use in work integral
@@ -821,21 +817,19 @@ Real work = PathIntegration::LineIntegral(force, curve, t1, t2);
 
 ### With Integration Module
 
-**Uses** the unified `Integrate` dispatcher from core integration:
+**The default** is an adaptive 15-point Gauss-Kronrod rule, which divides the path with the largest error first.
+`eps` is relative to the integral of the absolute value, so circulations that are zero converge. Its floor is
+about 1000 machine epsilons, because tangents from points are not more accurate.
 
-```cpp
-// Internal implementation
-return Integrate(helper_function, a, b, method, eps);
-```
+An explicit method uses the unified `Integrate` dispatcher from core integration:
 
-**Available methods**:
-- `TRAP`: adaptive trapezoidal rule and the backward-compatible default
-- `SIMPSON`: adaptive Simpson rule
+- `TRAP`: trapezoidal rule with successive halving (the default before version 2.1)
+- `SIMPSON`: Simpson rule with successive halving
 - `ROMBERG`: Richardson-extrapolated trapezoidal estimates
 - `GAUSS10`: fixed 10-point Gauss-Legendre rule
 - `GAUSS10KRONROD21`: fixed embedded 10/21-point Gauss-Kronrod rule
 
-`eps` controls adaptive methods and is ignored by the two fixed-order methods.
+`eps` is ignored by the two fixed-order methods.
 
 ```cpp
 auto defaultResult = PathIntegration::LineIntegral(field, curve, 0, 1);
@@ -864,7 +858,7 @@ Real result3 = PathIntegration::LineIntegral(field, curve, 0, 1, 1e-3);
 - **Smooth fields**: eps = 1e-6 to 1e-8
 - **General use**: eps = 1e-5 (default)
 - **Quick estimates**: eps = 1e-3 to 1e-4
-- **Singular points**: May need adaptive mesh
+- **Singular points**: The default rule divides the path near them; infinite slopes at the ends are fine
 
 ### Parametrization Matters
 
@@ -875,7 +869,7 @@ ParametricCurve<3> bad_circle([](Real t) {
     Real s = t * t;  // Non-linear reparametrization
     return VectorN<Real,3>{cos(s), sin(s), 0};
 });
-// Integration will be inefficient!
+// Fixed rules are inefficient here; the default adaptive rule copes better
 ```
 
 ✅ **Good**: Uniform or smooth parametrization
@@ -928,9 +922,9 @@ ParametricCurve<3> curve3D([&curve2D](Real t) {
 
 ❌ **Pitfall 2**: Reversed parameter order
 ```cpp
-// Integration from t2 to t1 (backwards!)
+// Work integral from t2 to t1 (backwards!)
 Real result = PathIntegration::LineIntegral(field, curve, 10.0, 0.0);
-// Will give negative of expected result!
+// Will give negative of expected result! Lengths, masses and scalar integrals do not change.
 ```
 
 ✅ **Correct**: Always t1 < t2
@@ -1091,7 +1085,7 @@ assert(std::abs(work_integral - potential_diff) < 1e-4);
 3. ✅ **Vector line integral** = component of field along path
 4. ✅ **Conservative fields** → path-independent work
 5. ✅ **Closed loops** in conservative fields → zero circulation
-6. ✅ **Selectable numerical integration**, with adaptive trapezoidal as the default
+6. ✅ **Selectable numerical integration**, with an adaptive Gauss-Kronrod rule as the default
 7. ✅ **Automatic tangent** via numerical differentiation
 
 ### When to Use

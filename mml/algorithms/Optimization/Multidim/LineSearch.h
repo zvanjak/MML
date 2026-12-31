@@ -14,6 +14,11 @@
 #include <mml/algorithms/Optimization/Multidim/MultidimTypes.h>
 #include <mml/algorithms/Optimization/Optimization.h>
 
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <utility>
+
 namespace MML::Optimization {
 
 	///                     LINE SEARCH METHODS                       ///
@@ -167,6 +172,88 @@ namespace MML::Optimization {
 			}
 
 			return result.fmin;
+		}
+
+		/**
+         * @brief The same for a point whose function value f is known: the point stays where it is
+         *        if the search finds no lower value. In that case xi becomes zero.
+         */
+		template<int N>
+		static Real MinimizeFrom(const IScalarFunction<N>& func, VectorN<Real, N>& p, Real f, VectorN<Real, N>& xi, Real tol) {
+			const VectorN<Real, N> start = p;
+			const Real fmin = Minimize(func, p, xi, tol);
+			if (fmin < f)
+				return fmin;
+			p = start;
+			for (int j = 0; j < N; ++j)
+				xi[j] = 0;
+			return f;
+		}
+
+		/**
+         * @brief Minimize a function of the step within a range that contains 0
+         * @param g Function of the step
+         * @param g0 Its value at 0
+         * @param tMin,tMax Range of the step, tMin <= 0 <= tMax; may be infinite
+         * @param tol Tolerance of the one-dimensional minimization
+         * @return Best step found and its value. The step is 0 if no other value is lower than g0.
+         * @throws MultidimOptimizationError if g has no minimum within the range
+         */
+		template<class Function>
+		static std::pair<Real, Real> MinimizeWithin(Function&& g, Real g0, Real tMin, Real tMax, Real tol) {
+			Real bestStep = 0, bestValue = g0;
+			auto evaluate = [&](Real t) {
+				const Real value = g(t);
+				ValidateMultidimFunctionValue(value, "LineMinimizer");
+				if (value < bestValue) {
+					bestStep = t;
+					bestValue = value;
+				}
+				return value;
+			};
+
+			// Look for a lower value on the right, then on the left
+			const Real left = std::max(MML::Real(-1.0), tMin), right = std::min(MML::Real(1.0), tMax);
+			if (!(left < right))
+				return {bestStep, bestValue}; // no room to move
+			Real a = 0, b = 0, limit = 0, gb = g0;
+			if (right > 0 && (gb = evaluate(right)) < g0) {
+				b = right;
+				limit = tMax;
+			} else if (left < 0 && (gb = evaluate(left)) < g0) {
+				b = left;
+				limit = tMin;
+			}
+
+			MinimumBracket bracket;
+			if (b != 0) {
+				// Go downhill with growing steps until the function rises or a bound is reached
+				const int maxExpansions = 200;
+				Real c = b;
+				for (int i = 0; b != limit; ++i) {
+					c = b + Constants::GoldenRatio * (b - a);
+					if (std::abs(c) > std::abs(limit)) c = limit;
+					if (i == maxExpansions || !std::isfinite(c))
+						throw MultidimOptimizationError("LineMinimizer: could not bracket a minimum along the search direction");
+					const Real gc = evaluate(c);
+					if (!(gc < gb)) break;
+					a = b;
+					b = c;
+					gb = gc;
+				}
+				bracket.ax = a;
+				bracket.bx = b == limit ? std::midpoint(a, b) : b;
+				bracket.cx = c;
+			} else {
+				bracket.ax = left;
+				bracket.bx = left < 0 && right > 0 ? MML::Real(0.0) : std::midpoint(left, right);
+				bracket.cx = right;
+			}
+			if (bracket.ax != bracket.cx) {
+				bracket.valid = true;
+				static_cast<void>(Minimization::BrentMinimize(evaluate, bracket, tol));	// evaluate keeps the best step
+			}
+			return {bestStep, bestValue};
 		}
 	};
 

@@ -13,7 +13,7 @@
 #define MML_SCALAR_FIELD_OPERATIONS_H
 
 #include <mml/core/Fields/FieldOperationsCommon.h>
-#include <mml/core/DifferentialGeometry/CoordinateSingularities.h>
+#include <mml/core/Fields/CoordinateSingularities.h>
 
 namespace MML
 {
@@ -27,7 +27,9 @@ namespace MML
 	///   - Cylindrical coordinates (3D): (r, φ, z)
 	///   - General curvilinear coordinates via metric tensor
 	///
-	/// Derivative accuracy can be controlled via der_order parameter (1, 2, 4, 6, or 8 points).
+	/// By default the step of the numerical derivatives adapts to the field, so points close to a singularity and
+	/// any units work. With the der_order parameter (1, 2, 4, 6, or 8 points) the step is fixed: this needs fewer
+	/// evaluations, but it suits only fields that change on a scale of about max(1, |x|).
 	///////////////////////////////////////////////////////////////////////////////////////////
 	namespace ScalarFieldOperations
 	{
@@ -58,7 +60,7 @@ namespace MML
 			// Gradient in general coordinates: ∇ᶠ = gⁱʲ ∂ᵢf
 			// The partial derivatives ∂ᵢf give covariant components
 			// We need the contravariant metric gⁱʲ to raise indices
-			VectorN<Real, N> covar_derivs = Differential::ScalarGradient<N>(scalarField, pos);
+			VectorN<Real, N> covar_derivs = FieldOperationDetail::CartesianPartials<N>(scalarField, pos);
 
 			MatrixNM<Real, N, N> g_contravar = metricTensorField.GetContravariantMetric(pos);
 
@@ -80,7 +82,8 @@ namespace MML
 		/// Computes gradient of scalar field in Cartesian coordinates.
 		///
 		/// For f(x₁, x₂, ..., xₙ), returns ∇f = (∂f/∂x₁, ∂f/∂x₂, ..., ∂f/∂xₙ)
-		/// Uses default numerical differentiation (4-point formula).
+		/// Uses the exact derivatives of the field if it provides them (IScalarDerivativeProvider), otherwise
+		/// central differences that find their own step.
 		///
 		/// @tparam N          Number of dimensions
 		/// @param scalarField Scalar function f: ℝᴺ → ℝ
@@ -94,7 +97,7 @@ namespace MML
 		template<int N>
 		static VectorN<Real, N> GradientCart(const IScalarFunction<N>& scalarField, const VectorN<Real, N>& pos)
 		{
-			return Differential::ScalarGradient<N>(scalarField, pos);
+			return FieldOperationDetail::CartesianPartials<N>(scalarField, pos);
 		}
 
 		/// Computes gradient in Cartesian coordinates with specified derivative accuracy.
@@ -168,7 +171,7 @@ namespace MML
 		static VectorN<Real, 3> GradientSpher(const IScalarFunction<3>& scalarField, const Vec3Sph& pos,
 		                                      SingularityPolicy policy = Singularity::DEFAULT_POLICY)
 		{
-			Vector3Spherical ret = Differential::ScalarGradient<3>(scalarField, pos);
+			Vector3Spherical ret = FieldOperationDetail::Partials<3>(scalarField, pos, FieldOperationDetail::FieldAxis::Spherical(pos));
 
 			const Real r = pos[0];
 			const Real theta = pos[1];
@@ -267,7 +270,7 @@ namespace MML
 		static inline Vec3Cyl GradientCyl(const IScalarFunction<3>& scalarField, const Vec3Cyl& pos,
 		                           SingularityPolicy policy = Singularity::DEFAULT_POLICY)
 		{
-			Vector3Cylindrical ret = Differential::ScalarGradient<3>(scalarField, pos);
+			Vector3Cylindrical ret = FieldOperationDetail::Partials<3>(scalarField, pos, FieldOperationDetail::FieldAxis::Cylindrical(pos));
 
 			const Real r = pos[0];
 
@@ -361,7 +364,7 @@ namespace MML
 		{
 			Real lapl = 0.0;
 			for (int i = 0; i < N; i++)
-				lapl += Differential::ScalarSecondPartial<N>(scalarField, i, i, pos);
+				lapl += FieldOperationDetail::ScalarSecondPartial<N>(scalarField, pos, FieldOperationDetail::FieldAxis::Cartesian<N>(pos, i));
 
 			return lapl;
 		}
@@ -407,27 +410,28 @@ namespace MML
 		{
 			const Real r = pos.R();
 			const Real theta = pos.Theta();
+			const auto axes = FieldOperationDetail::FieldAxis::Spherical(pos);
 			// Note: phi = pos.Phi() is not needed directly in the Laplacian formula
 
 			// ∇²f = ∂²f/∂r² + (2/r)∂f/∂r + (cotθ/r²)∂f/∂θ + (1/r²)∂²f/∂θ² + (1/r²sin²θ)∂²f/∂φ²
 
 			// Radial term: ∂²f/∂r²
-			Real d2f_dr2 = Differential::ScalarSecondPartial<3>(scalarField, 0, 0, pos);
+			Real d2f_dr2 = FieldOperationDetail::ScalarSecondPartial<3>(scalarField, pos, axes[0]);
 
 			// Radial correction: (2/r)∂f/∂r - singular at r=0
-			Real df_dr = Differential::ScalarPartial<3>(scalarField, 0, pos);
+			Real df_dr = FieldOperationDetail::ScalarPartial<3>(scalarField, pos, axes[0]);
 			Real inv_r = Singularity::SafeInverseR(r, policy, "LaplacianSpher radial term");
 			Real radial_correction = Real(2) * inv_r * df_dr;
 
 			// Polar (θ) terms - singular at r=0 and poles
-			Real df_dtheta = Differential::ScalarPartial<3>(scalarField, 1, pos);
-			Real d2f_dtheta2 = Differential::ScalarSecondPartial<3>(scalarField, 1, 1, pos);
+			Real df_dtheta = FieldOperationDetail::ScalarPartial<3>(scalarField, pos, axes[1]);
+			Real d2f_dtheta2 = FieldOperationDetail::ScalarSecondPartial<3>(scalarField, pos, axes[1]);
 			Real inv_r2 = Singularity::SafeInverseR2(r, policy, "LaplacianSpher 1/r²");
 			Real cot_over_r2 = Singularity::SafeCotThetaOverR2(r, theta, policy, "LaplacianSpher cotθ/r²");
 			Real theta_term = cot_over_r2 * df_dtheta + inv_r2 * d2f_dtheta2;
 
 			// Azimuthal (φ) term: (1/r²sin²θ)∂²f/∂φ² - singular at r=0 and poles
-			Real d2f_dphi2 = Differential::ScalarSecondPartial<3>(scalarField, 2, 2, pos);
+			Real d2f_dphi2 = FieldOperationDetail::ScalarSecondPartial<3>(scalarField, pos, axes[2]);
 			Real inv_r2_sin2 = Singularity::SafeInverseR2Sin2Theta(r, theta, policy, "LaplacianSpher φ-term");
 			Real phi_term = inv_r2_sin2 * d2f_dphi2;
 
@@ -450,23 +454,24 @@ namespace MML
 		                         SingularityPolicy policy = Singularity::DEFAULT_POLICY)
 		{
 			const Real r = pos[0];
+			const auto axes = FieldOperationDetail::FieldAxis::Cylindrical(pos);
 
 			// ∇²f = (1/r)∂/∂r(r·∂f/∂r) + (1/r²)∂²f/∂φ² + ∂²f/∂z²
 			//     = (1/r)∂f/∂r + ∂²f/∂r² + (1/r²)∂²f/∂φ² + ∂²f/∂z²
 
 			// Radial term: (1/r)∂f/∂r + ∂²f/∂r² - singular at r=0
-			Real df_dr = Differential::ScalarPartial<3>(scalarField, 0, pos);
-			Real d2f_dr2 = Differential::ScalarSecondPartial<3>(scalarField, 0, 0, pos);
+			Real df_dr = FieldOperationDetail::ScalarPartial<3>(scalarField, pos, axes[0]);
+			Real d2f_dr2 = FieldOperationDetail::ScalarSecondPartial<3>(scalarField, pos, axes[0]);
 			Real inv_r = Singularity::SafeInverseR(r, policy, "LaplacianCyl radial term");
 			Real radial_term = inv_r * df_dr + d2f_dr2;
 
 			// Azimuthal term: (1/r²)∂²f/∂φ² - singular at r=0
-			Real d2f_dphi2 = Differential::ScalarSecondPartial<3>(scalarField, 1, 1, pos);
+			Real d2f_dphi2 = FieldOperationDetail::ScalarSecondPartial<3>(scalarField, pos, axes[1]);
 			Real inv_r2 = Singularity::SafeInverseR2(r, policy, "LaplacianCyl φ-term");
 			Real phi_term = inv_r2 * d2f_dphi2;
 
 			// Axial term: ∂²f/∂z² (no singularity)
-			Real d2f_dz2 = Differential::ScalarSecondPartial<3>(scalarField, 2, 2, pos);
+			Real d2f_dz2 = FieldOperationDetail::ScalarSecondPartial<3>(scalarField, pos, axes[2]);
 
 			return radial_term + phi_term + d2f_dz2;
 		}

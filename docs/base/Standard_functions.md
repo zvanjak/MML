@@ -508,7 +508,7 @@ Real L_2 = Laguerre(2, 1.0);     // -0.5
 
 ### Elliptic Integrals
 ```cpp
-// Complete elliptic integral of first kind
+// Complete elliptic integral of first kind; infinite for |k| = 1, DomainError for |k| > 1
 Real K = Comp_ellint_1(0.5);
 
 // Complete elliptic integral of second kind

@@ -14,7 +14,6 @@
 #include <mml/core/CoordTransf/CoordTransfSpherical.h>
 #include <mml/core/CoordTransf/CoordTransfCylindrical.h>
 #include <mml/core/Fields/FieldOperations.h>
-#include <mml/algorithms/Geodesic.h>
 #include <mml/core/MetricTensor.h>
 
 #include <mml/base/Geometry/Geometry3D.h>
@@ -781,67 +780,11 @@ namespace MML::Tests::Core::MetricTensorTests
 	/********                           GEODESIC EQUATION TESTS                                                  ********/
 	/********************************************************************************************************************/
 
-	TEST_CASE("GeodesicEquationSystem - Cartesian derivatives are straight-line motion", "[MetricTensor][Geodesic]")
-	{
-		TEST_PRECISION_INFO();
-		MetricTensorCartesian3D metric;
-		GeodesicEquationSystem<3> system(metric);
 
-		Vector3Cartesian position(static_cast<MML::Real>(1.0), static_cast<MML::Real>(2.0), static_cast<MML::Real>(3.0));
-		Vector3Cartesian velocity(static_cast<MML::Real>(0.5), -static_cast<MML::Real>(1.0), static_cast<MML::Real>(2.0));
-		Vector<Real> state = MakeGeodesicState<3>(position, velocity);
-		Vector<Real> dstate(6);
 
-		system.derivs(static_cast<MML::Real>(0.0), state, dstate);
 
-		REQUIRE(system.getDim() == 6);
-		REQUIRE(system.getVarName(0) == "q0");
-		REQUIRE(system.getVarName(3) == "v0");
-		for (int i = 0; i < 3; i++)
-		{
-			REQUIRE_THAT(dstate[i], WithinAbs(velocity[i], TOL(1e-12, 1e-5)));
-			REQUIRE_THAT(dstate[3 + i], WithinAbs(static_cast<MML::Real>(0.0), TOL(1e-8, 1e-4)));
-		}
-	}
 
-	TEST_CASE("IntegrateGeodesicFixedStep - Cartesian geodesic is a straight line", "[MetricTensor][Geodesic]")
-	{
-		TEST_PRECISION_INFO();
-		MetricTensorCartesian3D metric;
-		Vector3Cartesian position(static_cast<MML::Real>(1.0), static_cast<MML::Real>(2.0), static_cast<MML::Real>(3.0));
-		Vector3Cartesian velocity(static_cast<MML::Real>(0.5), -static_cast<MML::Real>(1.0), static_cast<MML::Real>(2.0));
-		Real lambdaEnd = static_cast<MML::Real>(2.0);
 
-		auto solution = IntegrateGeodesicFixedStep<3>(metric, position, velocity, static_cast<MML::Real>(0.0), lambdaEnd, 40);
-		Vector<Real> finalState = solution.getXValuesAtEnd();
-		VectorN<Real, 3> finalPosition = GeodesicPositionFromState<3>(finalState);
-		VectorN<Real, 3> finalVelocity = GeodesicVelocityFromState<3>(finalState);
-
-		for (int i = 0; i < 3; i++)
-		{
-			REQUIRE_THAT(finalPosition[i], WithinAbs(position[i] + velocity[i] * lambdaEnd, TOL(1e-8, 1e-4)));
-			REQUIRE_THAT(finalVelocity[i], WithinAbs(velocity[i], TOL(1e-8, 1e-4)));
-		}
-	}
-
-	TEST_CASE("IntegrateGeodesicFixedStep - Unit sphere equator is a geodesic", "[MetricTensor][Geodesic]")
-	{
-		TEST_PRECISION_INFO();
-		UnitSphereMetric metric;
-		VectorN<Real, 2> position({Constants::PI / static_cast<MML::Real>(2.0), static_cast<MML::Real>(0.0)});
-		VectorN<Real, 2> velocity({static_cast<MML::Real>(0.0), static_cast<MML::Real>(1.0)});
-		Real lambdaEnd = Constants::PI / static_cast<MML::Real>(2.0);
-
-		auto solution = IntegrateGeodesicFixedStep<2>(metric, position, velocity, static_cast<MML::Real>(0.0), lambdaEnd, 120);
-		Vector<Real> finalState = solution.getXValuesAtEnd();
-		VectorN<Real, 2> finalPosition = GeodesicPositionFromState<2>(finalState);
-		VectorN<Real, 2> finalVelocity = GeodesicVelocityFromState<2>(finalState);
-
-		REQUIRE_THAT(finalPosition[0], WithinAbs(Constants::PI / static_cast<MML::Real>(2.0), TOL(1e-6, 1e-3)));
-		REQUIRE_THAT(finalPosition[1], WithinAbs(lambdaEnd, TOL(1e-6, 1e-3)));
-		REQUIRE_THAT(finalVelocity[0], WithinAbs(static_cast<MML::Real>(0.0), TOL(1e-6, 1e-3)));
-		REQUIRE_THAT(finalVelocity[1], WithinAbs(static_cast<MML::Real>(1.0), TOL(1e-6, 1e-3)));
-	}
 
 	/********************************************************************************************************************/
 	/********                           CURVATURE VALIDATION SUITE                                              ********/
@@ -873,58 +816,11 @@ namespace MML::Tests::Core::MetricTensorTests
 	/********                           PARALLEL TRANSPORT TESTS                                                ********/
 	/********************************************************************************************************************/
 
-	TEST_CASE("ParallelTransportEquationSystem - Cartesian transport keeps vector constant", "[MetricTensor][ParallelTransport]")
-	{
-		TEST_PRECISION_INFO();
-		MetricTensorCartesian3D metric;
-		ParametricCurveFromStdFunc<3> curve([](Real lambda) {
-			return Vector3Cartesian(lambda, static_cast<MML::Real>(2.0) * lambda, static_cast<MML::Real>(0.0));
-		});
-		ParallelTransportEquationSystem<3> system(metric, curve);
 
-		Vector3Cartesian initialVector(static_cast<MML::Real>(1.0), -static_cast<MML::Real>(2.0), static_cast<MML::Real>(0.5));
-		Vector<Real> state = MakeParallelTransportState<3>(initialVector);
-		Vector<Real> dstate(3);
 
-		system.derivs(static_cast<MML::Real>(0.25), state, dstate);
 
-		REQUIRE(system.getDim() == 3);
-		REQUIRE(system.getVarName(0) == "V0");
-		for (int i = 0; i < 3; i++)
-			REQUIRE_THAT(dstate[i], WithinAbs(static_cast<MML::Real>(0.0), TOL(1e-8, 1e-4)));
-	}
 
-	TEST_CASE("IntegrateParallelTransportFixedStep - Cartesian transport keeps vector constant", "[MetricTensor][ParallelTransport]")
-	{
-		TEST_PRECISION_INFO();
-		MetricTensorCartesian3D metric;
-		ParametricCurveFromStdFunc<3> curve([](Real lambda) {
-			return Vector3Cartesian(lambda, static_cast<MML::Real>(2.0) * lambda, static_cast<MML::Real>(0.0));
-		});
-		Vector3Cartesian initialVector(static_cast<MML::Real>(1.0), -static_cast<MML::Real>(2.0), static_cast<MML::Real>(0.5));
 
-		auto solution = IntegrateParallelTransportFixedStep<3>(metric, curve, initialVector, static_cast<MML::Real>(0.0), static_cast<MML::Real>(1.0), 40);
-		VectorN<Real, 3> finalVector = ParallelTransportVectorFromState<3>(solution.getXValuesAtEnd());
-
-		for (int i = 0; i < 3; i++)
-			REQUIRE_THAT(finalVector[i], WithinAbs(initialVector[i], TOL(1e-8, 1e-4)));
-	}
-
-	TEST_CASE("IntegrateParallelTransportFixedStep - Unit sphere equator keeps theta vector parallel", "[MetricTensor][ParallelTransport]")
-	{
-		TEST_PRECISION_INFO();
-		UnitSphereMetric metric;
-		ParametricCurveFromStdFunc<2> equator([](Real lambda) {
-			return VectorN<Real, 2>({Constants::PI / static_cast<MML::Real>(2.0), lambda});
-		});
-		VectorN<Real, 2> initialVector({static_cast<MML::Real>(1.0), static_cast<MML::Real>(0.0)});
-
-		auto solution = IntegrateParallelTransportFixedStep<2>(metric, equator, initialVector, static_cast<MML::Real>(0.0), Constants::PI / static_cast<MML::Real>(2.0), 120);
-		VectorN<Real, 2> finalVector = ParallelTransportVectorFromState<2>(solution.getXValuesAtEnd());
-
-		REQUIRE_THAT(finalVector[0], WithinAbs(static_cast<MML::Real>(1.0), TOL(1e-6, 1e-3)));
-		REQUIRE_THAT(finalVector[1], WithinAbs(static_cast<MML::Real>(0.0), TOL(1e-6, 1e-3)));
-	}
 	
 	/********************************************************************************************************************/
 	/********                           ORIGINAL TEST (UPDATED)                                                  ********/
@@ -1095,44 +991,9 @@ namespace MML::Tests::Core::MetricTensorTests
 				}
 	}
 
-	TEST_CASE("User analytical Schwarzschild connection dispatches into curvature and geodesics", "[MetricTensor][Christoffel][wewi.8.2]") {
-		const Real rs = 2;
-		AnalyticalSchwarzschildMetric analytical(rs);
-		SchwarzschildMetric numerical(rs);
-		const MetricTensorField<4>& base = analytical;
-		for (const auto& pos :
-				 {VectorN<Real, 4>{0, 6, static_cast<MML::Real>(0.8), static_cast<MML::Real>(0.3)}, VectorN<Real, 4>{2, 10, static_cast<MML::Real>(1.4), -1}, VectorN<Real, 4>{-1, 20, static_cast<MML::Real>(2.1), 2}}) {
-			for (int i = 0; i < 4; ++i)
-				for (int j = 0; j < 4; ++j)
-					for (int k = 0; k < 4; ++k) {
-						const Real gamma = base.GetChristoffelSymbolSecondKind(i, j, k, pos);
-						REQUIRE(gamma == base.GetChristoffelSymbolSecondKind(i, k, j, pos));
-						REQUIRE_THAT(gamma, WithinAbs(numerical.GetChristoffelSymbolSecondKind(i, j, k, pos), TOL(1e-8, 1e-3)));
-						REQUIRE_THAT(gamma, WithinAbs(base.GetChristoffelSymbolSecondKindNumerical(i, j, k, pos), TOL(1e-8, 1e-3)));
-					}
-			for (int i = 0; i < 4; ++i)
-				for (int j = 0; j < 4; ++j)
-					REQUIRE_THAT(base.GetRicciTensor(i, j, pos), WithinAbs(0, TOL(1e-8, 1e-2)));
-			REQUIRE_THAT(base.GetRiemannCurvatureTensor(1, 2, 1, 2, pos), WithinAbs(-rs / (2 * pos[1]), TOL(1e-8, 1e-2)));
 
-			GeodesicEquationSystem<4> system(base);
-			Vector<Real> rhs(8);
-			system.derivs(0, MakeGeodesicState<4>(pos, VectorN<Real, 4>{1, 0, 0, 0}), rhs);
-			REQUIRE_THAT(rhs[5], WithinAbs(-(1 - rs / pos[1]) * rs / (2 * pos[1] * pos[1]), TOL(1e-12, 1e-5)));
-		}
-	}
 
-	TEST_CASE("Spherical analytical connection integrates a Cartesian straight line", "[MetricTensor][Christoffel][Geodesic][wewi.8.2]") {
-		MetricTensorSpherical metric;
-		const VectorN<Real, 3> pos{2, static_cast<MML::Real>(1.1), static_cast<MML::Real>(0.3)}, velocity{static_cast<MML::Real>(0.2), static_cast<MML::Real>(-0.1), static_cast<MML::Real>(0.15)};
-		const Real end = MML::Real(0.4);
-		const auto solution = IntegrateGeodesicFixedStep<3>(metric, pos, velocity, 0, end, 80);
-		const auto state = solution.getXValuesAtEnd();
-		const auto actual = CoordTransfSpherToCart.transf(GeodesicPositionFromState<3>(state));
-		const auto expected = CoordTransfSpherToCart.transf(pos) + end * (CoordTransfSpherToCart.jacobian(pos) * velocity);
-		for (int i = 0; i < 3; ++i)
-			REQUIRE_THAT(actual[i], WithinAbs(expected[i], TOL(1e-8, 1e-3)));
-	}
+
 
 	TEST_CASE("Analytical connections reject singular positions even for structural zeros",
 						"[MetricTensor][Christoffel][Singularity][wewi.8.2]") {
@@ -1144,17 +1005,7 @@ namespace MML::Tests::Core::MetricTensorTests
 		REQUIRE_THROWS(spherical.GetChristoffelSymbolSecondKindNumerical(0, 0, 0, VectorN<Real, 3>{0, 1, 0}));
 	}
 
-	TEST_CASE("Spherical analytical connection parallel transports a constant Cartesian vector",
-						"[MetricTensor][Christoffel][ParallelTransport][wewi.8.2]") {
-		MetricTensorSpherical metric;
-		ParametricCurveFromStdFunc<3> equator([](Real t) { return VectorN<Real, 3>{2, Constants::PI / 2, t}; });
-		const Real end = MML::Real(0.6);
-		const auto solution = IntegrateParallelTransportFixedStep<3>(metric, equator, VectorN<Real, 3>{1, 0, 0}, 0, end, 80);
-		const auto actual = ParallelTransportVectorFromState<3>(solution.getXValuesAtEnd());
-		const VectorN<Real, 3> expected{std::cos(end), 0, -std::sin(end) / 2};
-		for (int i = 0; i < 3; ++i)
-			REQUIRE_THAT(actual[i], WithinAbs(expected[i], TOL(1e-8, 1e-3)));
-	}
+
 
 	TEST_CASE("Christoffel argument validation and inverse-storage rejection are explicit", "[MetricTensor][Christoffel][wewi.8.2]") {
 		MetricTensorCartesian3D cartesian;

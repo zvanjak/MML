@@ -3,7 +3,7 @@
 ///                                                                                   ///
 ///  File:        ODESolverEventDetection.h                                       ///
 ///  Description: Adaptive ODE integration with event detection (zero-crossing)       ///
-///               Extends ODEAdaptiveIntegrator with bisection-based event location   ///
+///               Extends ODEAdaptiveIntegrator with event location on dense output   ///
 ///               Supports: state modification, terminal events, direction filtering  ///
 ///                                                                                   ///
 ///  Copyright:   (c) 2024-2026 Zvonimir Vanjak                                       ///
@@ -13,8 +13,11 @@
 #if !defined MML_ODE_SOLVER_EVENT_DETECTION_H
 #define MML_ODE_SOLVER_EVENT_DETECTION_H
 
+#include <mml/algorithms/ODESolvers/EventLocation.h>
 #include <mml/algorithms/ODESolvers/ODESolverAdaptive.h>
 #include <algorithm>
+#include <limits>
+#include <string>
 #include <vector>
 #include <mml/interfaces/IODESystemWithEvents.h>
 
@@ -51,14 +54,19 @@ namespace MML {
 	///
 	/// Extends ODEAdaptiveIntegrator to monitor event functions g_i(t, x) during
 	/// integration. When any event function crosses zero in the specified direction,
-	/// the crossing is located precisely using bisection on dense output interpolation.
+	/// the crossing is located precisely on dense output interpolation.
 	///
 	/// Key features:
 	/// - All features of ODEAdaptiveIntegrator (adaptive step, dense output, FSAL)
 	/// - Zero-crossing detection with configurable direction filtering
-	/// - Bisection-based event time location using dense output
+	/// - Crossings are also searched inside the steps. Two crossings of one function that are much
+	///   closer together than the step size can still be missed.
+	/// - Events closer together than the event tolerance count as simultaneous and are all handled
 	/// - State modification via event handlers (e.g., velocity reversal)
 	/// - Terminal events that stop integration
+	///
+	/// When restarts pile up at one moment, as for a ball that comes to rest after infinitely many
+	/// bounces, the integration cannot pass that moment and ends with AlgorithmStatus::Stalled.
 	///
 	/// @tparam Stepper Adaptive stepper type (default: DormandPrince5_Stepper)
 	///
@@ -78,7 +86,8 @@ namespace MML {
 		 * 
 		 * Integrates the system while monitoring event functions g_i(t, x). When any
 		 * event function crosses zero in the specified direction, the crossing is
-		 * located precisely using bisection on dense output interpolation.
+		 * located precisely on dense output interpolation. The reported time is the last
+		 * one before the crossing, within eventTol.
 		 * 
 		 * @param sys ODE system with event functions (must implement IODESystemWithEvents)
 		 * @param x0 Initial state vector
@@ -86,7 +95,7 @@ namespace MML {
 		 * @param tEnd Final time
 		 * @param outputInterval Spacing between output points
 		 * @param eps Error tolerance
-		 * @param eventTol Tolerance for locating event time (default 1e-12)
+		 * @param eventTol Tolerance for locating event time (default Precision::EventTolerance)
 		 * @param h0 Initial step size (0 = auto-estimate)
 		 * @return EventResult with solution and event information
 		 */
@@ -110,9 +119,16 @@ namespace MML {
 			const ODEStepperDetail::CountingODESystem system(sys, this->_stats.totalFuncEvals);
 			ODEStepperDetail::EvaluateRHS(system, t, x, dxdt);
 
-			// Event function values at current time
-			Vector<Real> gPrev(numEvents);
-			sys.eventFunctions(t, x, gPrev);
+			// Signs of the event functions at current time
+			auto eventValue = [&sys](int i, Real time, const Vector<Real>& state) { return sys.eventFunction(i, time, state); };
+			auto nudge = [](Vector<Real>& state, int k) {
+				if (k >= state.size()) return false;
+				state[k] += 4 * EventDetail::Spacing(state[k]);
+				return true;
+			};
+			EventDetail::CrossingFinder finder(numEvents);
+			EventDetail::RestartMonitor restarts(numEvents);
+			finder.Reset(t, x, {}, eventValue, nudge);
 
 			// Initial step size
 			Real h = (h0 > 0) ? h0 : this->EstimateInitialStepBounded(t0, x0, tEnd, eps, std::numeric_limits<Real>::infinity());
@@ -136,11 +152,23 @@ namespace MML {
 				result.solution.fillValues(outputIdx++, time, state);
 				return true;
 			};
-			tNextOutput += direction * outputInterval;
+			int outputStep = 0;
+			auto advanceOutput = [&]() { tNextOutput = std::fma(direction * outputInterval, Real(++outputStep), t0); };
+			advanceOutput();
+			// Output times this close to the current time are not worth a step of their own
+			const Real timeRounding = Constants::Eps * std::min(Real(1), std::abs(tEnd - t0));
 
-			const int maxEventIterations = 100; // Safety limit for root finding
+			auto fail = [&](AlgorithmStatus status, const std::string& message) {
+				this->_stats.status = result.status = status;
+				this->_stats.error_message = result.error_message = message;
+			};
 
 			// Main integration loop
+			struct InterpolationCounter {
+				ODEEventDetectionIntegrator& integrator;
+				~InterpolationCounter() { integrator.CountInterpolationEvaluations(); }
+			} interpolationCounter{*this};
+
 			while (direction * (tEnd - t) > 0) {
 				if (direction * (t + h - tEnd) > 0) {
 					h = tEnd - t;
@@ -148,6 +176,7 @@ namespace MML {
 				if (t + h == t)
 					throw ODESolverError("Event step cannot advance floating-point time");
 
+				const Vector<Real> xOld = x;
 				StepResult stepResult;
 				{
 					typename ODEAdaptiveIntegrator<Stepper>::StepWorkRecorder work(
@@ -158,147 +187,106 @@ namespace MML {
 				}
 
 				if (stepResult.accepted) {
-					Real tNew = t + stepResult.hDone;
+					Real tNew = stepResult.hDone == tEnd - t ? tEnd : t + stepResult.hDone;
 
-					// Evaluate event functions at new time
-					Vector<Real> gNew(numEvents);
-					sys.eventFunctions(tNew, x, gNew);
+					// State inside the step, which ended at (tNew, x)
+					const Vector<Real> xNew = x;
+					auto stateAt = [&](Real time) { return time == tNew ? xNew : this->_stepper.interpolate(time); };
+					auto crossings = finder.FindCrossings(t, xOld, tNew, xNew, true, eventTol, std::numeric_limits<int>::max(),
+						eventValue, stateAt, [&sys](int i) { return sys.getEventDirection(i); }, nudge);
 
-					// Locate every crossing in this step; they are processed in integration order
-					// so that several Continue events within one step are all reported.
-					struct LocatedCrossing {
-						int index;
-						Real time;
-						EventDirection direction;
-					};
-					std::vector<LocatedCrossing> crossings;
-
-					for (int i = 0; i < numEvents; ++i) {
-						if (!EventSignChange(gPrev[i], gNew[i]))
-							continue;
-
-						EventDirection actualDir = gPrev[i] < gNew[i] ? EventDirection::Increasing
-																	  : EventDirection::Decreasing;
-						EventDirection wantDir = sys.getEventDirection(i);
-						if (wantDir != EventDirection::Both && wantDir != actualDir)
-							continue;
-
-						// Find exact crossing time using bracketed regula falsi on dense output
-						Real tLo = t;
-						Real tHi = tNew;
-						Real gLo = gPrev[i];
-						Real gHi = gNew[i];
-
-						for (int iter = 0; iter < maxEventIterations; ++iter) {
-							if (std::abs(tHi - tLo) < eventTol)
-								break;
-
-							// Illinois method (modified regula falsi)
-							Real tMid = tLo - gLo * (tHi - tLo) / (gHi - gLo);
-							// Clamp to interval
-							Real inner1 = tLo + Real(0.1) * (tHi - tLo);
-							Real inner2 = tHi - Real(0.1) * (tHi - tLo);
-							tMid = std::clamp(tMid, std::min(inner1, inner2), std::max(inner1, inner2));
-
-							Vector<Real> xMid = this->_stepper.interpolate(tMid);
-							Real gMid = sys.eventFunction(i, tMid, xMid);
-
-							if (std::abs(gMid) < eventTol) {
-								tLo = tMid;
-								break;
-							}
-
-							if (EventSignChange(gLo, gMid)) {
-								tHi = tMid;
-								gHi = gMid;
-							} else {
-								tLo = tMid;
-								gLo = gMid;
-							}
-						}
-
-						crossings.push_back({i, tLo, actualDir});
-					}
-
-					std::stable_sort(crossings.begin(), crossings.end(),
-						[direction](const LocatedCrossing& a, const LocatedCrossing& b) {
-							return direction * (a.time - b.time) < 0;
+					// The first crossing that ends the step early, if any. Everything after it belongs to a
+					// solution that does not continue, except for events at the same time.
+					auto first = std::find_if(crossings.begin(), crossings.end(), [&sys](const EventDetail::Crossing& crossing) {
+						return sys.getEventAction(crossing.index) != EventAction::Continue;
+					});
+					const bool interrupted = first != crossings.end();
+					const Real eventTime = interrupted ? first->time : tNew;
+					const auto firstIndex = first - crossings.begin();
+					if (interrupted) {
+						const Real tolerance = EventDetail::TimeTolerance(eventTime, eventTol);
+						std::erase_if(crossings, [&](const EventDetail::Crossing& crossing) {
+							return direction * (crossing.time - eventTime) > tolerance;
 						});
+					}
+					auto record = [&](const EventDetail::Crossing& crossing) {
+						const Vector<Real> state = stateAt(crossing.time);
+						result.events.emplace_back(crossing.index, crossing.time, state, crossing.direction,
+							sys.eventFunction(crossing.index, crossing.time, state));
+					};
 
-					bool restarted = false;
-					for (const LocatedCrossing& crossing : crossings) {
-						const int eventIndex = crossing.index;
-						const Real eventTime = crossing.time;
-
-						// Get precise state at event
-						Vector<Real> xEvent = this->_stepper.interpolate(eventTime);
-						Real gEvent = sys.eventFunction(eventIndex, eventTime, xEvent);
-
-						// Record event
-						EventInfo evt(eventIndex, eventTime, xEvent, crossing.direction, gEvent);
-						result.events.push_back(evt);
+					if (interrupted) {
+						// Stop ends the integration at once; later events of the same moment do not happen
+						const auto stop = std::find_if(crossings.begin() + firstIndex, crossings.end(),
+							[&sys](const EventDetail::Crossing& crossing) {
+								return sys.getEventAction(crossing.index) == EventAction::Stop;
+							});
+						const bool stopped = stop != crossings.end();
+						if (stopped) crossings.erase(stop + 1, crossings.end());
+						for (const auto& crossing : crossings) record(crossing);
 
 						// Dense output up to event time
-						while (direction * (tNextOutput - eventTime) <= Constants::Eps && outputIdx < numOutputPoints) {
+						while (direction * (tNextOutput - eventTime) <= timeRounding && outputIdx < numOutputPoints) {
 							if (direction * (tNextOutput - eventTime) <= 0) {
-								Vector<Real> xInterp = this->_stepper.interpolate(tNextOutput);
-								if (!storePoint(tNextOutput, xInterp)) return result;
+								if (!storePoint(tNextOutput, stateAt(tNextOutput))) return result;
 							}
-							tNextOutput += direction * outputInterval;
+							advanceOutput();
 						}
 
-						// Determine action
-						EventAction action = sys.getEventAction(eventIndex);
+						t = eventTime;
+						x = stateAt(eventTime);
+						int stalledEvent = -1;
+						for (auto crossing = crossings.begin() + firstIndex; crossing != crossings.end(); ++crossing) {
+							if (sys.getEventAction(crossing->index) != EventAction::Restart) continue;
+							sys.handleEvent(crossing->index, t, x);
+							if (restarts.Stalls(crossing->index, t, eventTol)) stalledEvent = crossing->index;
+						}
 
-						if (action == EventAction::Stop) {
-							result.terminatedByEvent = true;
-							result.finalTime = eventTime;
-							result.finalState = xEvent;
-							if (result.solution.getTValue(result.solution.size() - 1) != eventTime)
-								if (!storePoint(eventTime, xEvent)) return result;
+						if (stopped || stalledEvent >= 0) {
+							if (!stopped)
+								fail(AlgorithmStatus::Stalled, "Event " + std::to_string(stalledEvent) +
+									" restarts the integration again and again at t = " + std::to_string(t) +
+									", which never gets past this time");
+							result.terminatedByEvent = stopped;
+							result.finalTime = t;
+							result.finalState = x;
+							if (result.solution.getTValue(result.solution.size() - 1) != t)
+								storePoint(t, x);
 							return result;
-						} else if (action == EventAction::Restart) {
-							// Apply state update
-							sys.handleEvent(eventIndex, eventTime, xEvent);
-
-							// Reset integration from event point; later crossings of this step
-							// belong to the discarded trajectory and are re-detected afterwards.
-							t = eventTime;
-							x = xEvent;
-							ODEStepperDetail::EvaluateRHS(system, t, x, dxdt);
-							sys.eventFunctions(t, x, gPrev);
-							gPrev[eventIndex] = 0;
-							this->_stepper.resetFSAL();
-
-							// Re-estimate step size
-							h = this->EstimateInitialStepBounded(t, x, tEnd, eps, std::numeric_limits<Real>::infinity());
-							h = direction * std::min(h, std::abs(tEnd - t));
-							restarted = true;
-							break;
 						}
-						// EventAction::Continue: proceed to the next crossing of this step
-					}
-					if (restarted)
+
+						// Reset integration from event point; later crossings of this step
+						// belong to the discarded trajectory and are re-detected afterwards.
+						if (direction * (tEnd - t) <= 0) break;
+						ODEStepperDetail::EvaluateRHS(system, t, x, dxdt);
+						finder.Reset(t, x, crossings, eventValue, nudge);
+						this->_stepper.resetFSAL();
+
+						// Re-estimate step size; a state of zero makes the estimate very small
+						h = this->EstimateInitialStepBounded(t, x, tEnd, eps, std::numeric_limits<Real>::infinity());
+						h = std::max(h, 16 * std::max(EventDetail::Spacing(t), timeRounding));
+						h = direction * std::min(h, std::abs(tEnd - t));
 						continue; // Skip normal update
+					}
+					for (const auto& crossing : crossings) record(crossing);
 
 					// Dense output for this step
-					while (direction * (tNextOutput - tNew) <= Constants::Eps && outputIdx < numOutputPoints) {
+					while (direction * (tNextOutput - tNew) <= timeRounding && outputIdx < numOutputPoints) {
 						if (direction * (tNextOutput - tNew) <= 0) {
 							Vector<Real> xInterp = this->_stepper.interpolate(tNextOutput);
 							if (!storePoint(tNextOutput, xInterp)) return result;
 						}
-						tNextOutput += direction * outputInterval;
+						advanceOutput();
 					}
 
 					// Update for next step
 					t = tNew;
 					h = stepResult.hNext;
-					gPrev = gNew;
 				} else {
 					h = stepResult.hNext;
 				}
 
-				if (std::abs(h) < Constants::Eps && direction * (tEnd - t) > 0) {
+				if (std::abs(h) < timeRounding && direction * (tEnd - t) > 0) {
 					throw ODESolverError("Step size too small in integrateWithEvents");
 				}
 			}

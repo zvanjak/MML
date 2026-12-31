@@ -237,8 +237,10 @@ TEST_CASE("Adaptive DAE algebraic error controls acceptance independently of dif
 TEST_CASE("Adaptive DAE rejected constraint candidates do not replace accepted-state diagnostics", "[dae][adaptive][adaptive-dae-contract]") {
 	AdaptiveConstraintDAE system;
 	auto config = FixedAdaptiveConfig(Real(0.125));
-	config.newton_tol = Real(1e-4);
+	config.newton_tol = Real(1e-2);
 	config.constraint_tol = Precision::ZeroTolerance;
+	// Too few corrections to get from newton_tol down to constraint_tol
+	config.max_newton_iter = 1;
 	config.abs_tolerance = 1;
 	auto result = SolveDAEBackwardEulerAdaptive(system, 0, Vector<Real>{0}, Vector<Real>{1}, config.step_size, config);
 	CHECK(result.status == AlgorithmStatus::NumericalInstability);

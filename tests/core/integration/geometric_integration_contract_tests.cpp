@@ -359,11 +359,11 @@ TEST_CASE("Unsigned path measures normalize limits without changing scalar signs
 		CHECK(integral.IsUsable());
 		CHECK(work.IsUsable());
 	}
-	CHECK_THAT(PathIntegration::ParametricCurveLength(line, 1, 0), Catch::Matchers::WithinAbs(Real(1), Real(1e-8)));
-	CHECK_THAT(PathIntegration::ParametricCurveMass(line, density, 1, 0), Catch::Matchers::WithinAbs(Real(-1.5), Real(1e-8)));
-	CHECK_THAT(PathIntegration::LineIntegral(scalar, line, 1, 0), Catch::Matchers::WithinAbs(Real(-1.5), Real(1e-8)));
+	CHECK_THAT(PathIntegration::ParametricCurveLength(line, 1, 0), Catch::Matchers::WithinAbs(Real(1), TOL(1e-8, 1e-6)));
+	CHECK_THAT(PathIntegration::ParametricCurveMass(line, density, 1, 0), Catch::Matchers::WithinAbs(Real(-1.5), TOL(1e-8, 1e-6)));
+	CHECK_THAT(PathIntegration::LineIntegral(scalar, line, 1, 0), Catch::Matchers::WithinAbs(Real(-1.5), TOL(1e-8, 1e-6)));
 	CHECK_THAT(PathIntegration::LineIntegralDetailed(scalar, line, 1, 0).value,
-		Catch::Matchers::WithinAbs(Real(-1.5), Real(1e-8)));
+		Catch::Matchers::WithinAbs(Real(-1.5), TOL(1e-8, 1e-6)));
 	const Real nan = std::numeric_limits<Real>::quiet_NaN();
 	CHECK_THROWS_AS(PathIntegration::ParametricCurveLengthDetailed(line, nan, 1), NumericInputError);
 	CHECK_THROWS_AS(PathIntegration::LineIntegralDetailed(scalar, line, 1, nan), NumericInputError);

@@ -285,6 +285,16 @@ namespace MML {
 		bool contains(Real x) const { return std::isfinite(x); }
 	};
 
+	namespace IntervalsDetail {
+		/// Is x at one of the points hole0 + n·holeDelta? The tolerance covers the rounding errors of x and of the hole.
+		inline bool IsAtPeriodicHole(Real x, Real hole0, Real holeDelta) {
+			const Real position = (x - hole0) / holeDelta;
+			if (!std::isfinite(position)) throw NumericalMethodError("Interval periodic membership is unrepresentable");
+			const Real rounding = Precision::FewRoundingErrors * std::max(std::abs(x), std::abs(hole0)) / std::abs(holeDelta);
+			return IsNearlyZero(position - std::round(position), std::max(Precision::RoundoffZeroThreshold, rounding));
+		}
+	}
+
 	/// @brief The real line with periodic point exclusions.
 	/// Represents ℝ \ {hole₀ + n·Δhole : n ∈ ℤ}, useful for domains of
 	/// functions with periodic singularities such as tan(x) or csc(x).
@@ -315,12 +325,7 @@ namespace MML {
 		/// @brief Returns true if x is not at a hole position.
 		bool contains(Real x) const {
 			if (!std::isfinite(x)) return false;
-			Real diff = (x - _hole0) / _holeDelta;
-			if (!std::isfinite(diff)) throw NumericalMethodError("Interval periodic membership is unrepresentable");
-			if (IsNearlyZero(diff - std::round(diff), Precision::RoundoffZeroThreshold))
-				return false;
-
-			return true;
+			return !IntervalsDetail::IsAtPeriodicHole(x, _hole0, _holeDelta);
 		}
 		/// @brief Returns false since this interval has discontinuities.
 		bool isContinuous() const { return false; }
@@ -408,12 +413,7 @@ namespace MML {
 			if (!std::isfinite(x) || x < _lower || x > _upper)
 				return false;
 
-			Real diff = (x - _hole0) / _holeDelta;
-			if (!std::isfinite(diff)) throw NumericalMethodError("Interval periodic membership is unrepresentable");
-			if (IsNearlyZero(diff - std::round(diff), Precision::RoundoffZeroThreshold))
-				return false;
-
-			return true;
+			return !IntervalsDetail::IsAtPeriodicHole(x, _hole0, _holeDelta);
 		}
 		/// @brief Returns false since this interval has discontinuities.
 		bool isContinuous() const { return false; }

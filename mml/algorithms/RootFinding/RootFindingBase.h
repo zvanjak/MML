@@ -91,7 +91,8 @@ namespace MML {
 			/// Absolute tolerance for successive root estimates or bracket width.
 			Real x_tolerance = 0.0;
 
-			/// Absolute function-value tolerance. Zero inherits the legacy tolerance.
+			/// Absolute function-value tolerance. Zero inherits the legacy tolerance, scaled down when
+			/// both end values are below 1: a function with small values is not zero everywhere.
 			Real f_tolerance = 0.0;
 
 			/// Relative x tolerance, scaled by max(1, abs(x)).
@@ -163,6 +164,15 @@ namespace MML {
 
 		inline Real EffectiveFTolerance(const RootFindingConfig& config) {
 			return config.f_tolerance > 0.0 ? config.f_tolerance : config.tolerance;
+		}
+
+		/// Configuration with the inherited function tolerance made relative to small end values.
+		inline RootFindingConfig ScaleFunctionTolerance(RootFindingConfig config, Real f1, Real f2) {
+			if (config.f_tolerance == 0.0) {
+				const Real scale = std::min(Real(1), std::max(std::abs(f1), std::abs(f2)));
+				config.f_tolerance = std::max(config.tolerance * scale, std::numeric_limits<Real>::denorm_min());
+			}
+			return config;
 		}
 
 		inline bool MeetsConvergence(const RootFindingConfig& config, Real x,

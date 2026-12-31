@@ -65,11 +65,11 @@ namespace MML::NumericalJacobianDetail
 		Real difference = plus - minus;
 		int exponent;
 		if (std::isfinite(difference)) {
-			std::frexp(std::abs(difference), &exponent);
+			static_cast<void>(std::frexp(std::abs(difference), &exponent));
 			difference = std::scalbn(difference, -exponent);
 		}
 		else {
-			std::frexp(std::max(std::abs(plus), std::abs(minus)), &exponent);
+			static_cast<void>(std::frexp(std::max(std::abs(plus), std::abs(minus)), &exponent));
 			difference = std::scalbn(plus, -exponent) - std::scalbn(minus, -exponent);
 		}
 		return FinishJacobianQuotient(difference, exponent, h, Real(2));

@@ -97,9 +97,11 @@ public:
                 if (colIdx[k] == i) diag += vals[k];
                 else                offSum += std::abs(vals[k]);
             }
-            if (!std::isfinite(diag) || !std::isfinite(offSum) || !(diag > T(0)) || diag < offSum)
+            // Rounding of the row sum must neither reject a weakly dominant row nor make it strict
+            const T rounding = T(rowPtr[i + 1] - rowPtr[i]) * std::numeric_limits<T>::epsilon() * offSum;
+            if (!std::isfinite(diag) || !std::isfinite(offSum) || !(diag > T(0)) || diag < offSum - rounding)
                 return false;
-            strict[i] = diag > offSum;
+            strict[i] = diag > offSum + rounding;
         }
         std::vector<bool> visited(A.rows(), false);
         std::vector<int> pending;
@@ -138,35 +140,29 @@ KrylovResult<T> autoSolve(const SparseMatrixCSR<T>& A, const Vector<T>& b, Vecto
 }
 
 // Solve Poisson equation: -∇²u = f on unit square with zero Dirichlet BC
+// The grid has nx × ny points with the boundary; f holds the interior points, x index first
 // Returns solution u on (nx-2) × (ny-2) interior grid
 template<MMLReal T>
 Vector<T> solvePoisson2D(int nx, int ny,
 												 const Vector<T>& f, // RHS on interior points
 												 const SolverConfig<T>& config = SolverConfig<T>()) {
-	// Create Laplacian matrix
-	auto A = Laplacian2D<T>(nx - 2, ny - 2); // Interior points only
+	if (nx < 3 || ny < 3)
+		throw ArgumentError("solvePoisson2D requires at least 3 points in each direction");
 
-	// Scale by h² (assuming unit square)
-	T h = T(1) / T(nx - 1);
-	T h2 = h * h;
-
-	// RHS: b = h² * f
-	Vector<T> b(f.size());
-	for (int i = 0; i < f.size(); ++i) {
-		b[i] = h2 * f[i];
-	}
+	// Laplacian on the interior points; the spacings differ when nx != ny
+	auto A = Laplacian2D<T>(nx - 2, ny - 2, T(1) / T(nx - 1), T(1) / T(ny - 1));
 
 	// Solve with preconditioned CG
-	Vector<T> u(b.size(), T(0));
+	Vector<T> u(f.size(), T(0));
 	auto prec = std::make_shared<JacobiPreconditioner<T>>();
 	prec->setup(A);
 
-	auto result = solveCG(A, b, u, prec, config);
+	auto result = solveCG(A, f, u, prec, config);
 
 	if (!result.converged) {
 		// Fallback to BiCGSTAB if CG fails
 		std::fill(u.begin(), u.end(), T(0));
-		result = solveBiCGSTAB(A, b, u, prec, config);
+		result = solveBiCGSTAB(A, f, u, prec, config);
 	}
 	if (!result.converged)
 		throw ConvergenceError(result.error_message, result.iterations_used, static_cast<Real>(result.residualNorm));

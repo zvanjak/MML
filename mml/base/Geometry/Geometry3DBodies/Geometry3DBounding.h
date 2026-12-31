@@ -87,7 +87,8 @@ namespace MML {
 			// Tolerance accounts for ULP-level differences from different computation
 			// paths reaching the same theoretical distance (e.g., sqrt(27) vs 3*sqrt(3))
 			Real dist = _center.Dist(pnt);
-			Real tol = std::sqrt(Constants::Eps) * std::max(_radius, Real(1));
+			const Real farthest = std::max({std::abs(pnt.X()), std::abs(pnt.Y()), std::abs(pnt.Z())});
+			const Real tol = std::sqrt(Constants::Eps) * _radius + Precision::FewRoundingErrors * farthest;
 			return dist <= _radius + tol;
 		}
 

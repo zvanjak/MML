@@ -140,7 +140,8 @@ not an absolute area threshold. Tiny noncollinear triangles therefore remain
 noncollinear, and translation does not introduce global squared-coordinate
 cancellation. Center and radius measurements are rounded, not exact predicates.
 
-The minimum-circle algorithm retains Welzl's randomized expected-O(n) method,
+The minimum-circle algorithm uses Welzl's randomized expected-O(n) method in its
+iterative form, whose stack use does not grow with the number of points. It retains
 empty input's zero circle at the origin, and singleton input's zero-radius
 circle at that point. Diameter midpoints avoid coordinate-sum overflow, and
 half-distances are formed before converting to `Real`. Boundary containment
@@ -159,6 +160,11 @@ denotes a full line through the midpoint of `sites[site1]` and `sites[site2]`;
 its unit `direction` spans that line. Other infinite edges are rays with a
 finite vertex and an outward unit direction. Directions use scaled local
 differences and exact orientation signs.
+
+The vertex list of a cell is complete and in counter-clockwise order. For an
+unbounded cell it is an open chain: the two rays start at its first and last
+vertex. Cocircular sites give several vertices with equal or almost equal
+coordinates, one for each Delaunay triangle.
 
 A noncollinear mesh unexpectedly lacking faces, a degenerate Delaunay face,
 or an unrepresentable circumcenter raises `GeometryError`: no centroid is
@@ -255,13 +261,65 @@ void Docs_Demo_TriangulationContracts() {
 
 ## Convex hull in 3D
 
-`ConvexHull3DComputer::Compute` uses an incremental hull algorithm. Exact
-`Orientation3D` signs control coplanarity, face visibility, face winding, and
-outside-point assignment. Floating-point distances are used only to rank
-already classified candidates. The centroid of the initial tetrahedron remains
-an interior witness when new horizon faces are oriented.
+`ConvexHull3DComputer::Compute` uses Quickhull: typically O(n log n), O(n²) in the
+worst case. Exact `Orientation3D` signs control coplanarity, face visibility, face
+winding, and outside-point assignment. Floating-point distances are used only to rank
+already classified candidates. The vertices are the corners of the hull; input points
+in the middle of an edge or a face are left out. Nonfinite coordinates throw
+`GeometryError`.
+
+`neighbors[f][e]` is the face across the edge from `faces[f][e]` to
+`faces[f][(e+1)%3]`, as in `DelaunayTriangulation`. A closed hull has a neighbor
+at every edge and `2 * NumVertices() - 4` faces.
+
+Points without volume give a degenerate hull:
+
+| Points | Vertices | Faces | `Contains` | `Centroid` |
+|---|---|---|---|---|
+| In one plane | Corners of their polygon | Triangles on both sides | The polygon | Of the polygon |
+| On one line | The two ends | None | The segment | Midpoint |
+| All equal | One | None | That point | That point |
+| None | None | None | Nothing | The origin |
+
+`IsFlat()` tells whether there is no volume. `SurfaceArea` counts both sides of a
+flat polygon. `Centroid` is the center of mass of the solid, not the mean of the
+vertices. The tolerance of `Contains` is a distance, whatever the size of the faces.
 
 The resulting faces use outward winding. `Volume`, `SurfaceArea`, and
 `Contains` remain floating-point measurements rather than exact predicates;
 large translations or extremely thin hulls can therefore lose measurement
 accuracy even when the hull topology is correct.
+
+## Planar hulls, polygons and segments
+
+None of these depend on the unit of length: there is no absolute area or cross-product
+cutoff.
+
+- `ConvexHull2D::Compute` merges only exactly equal points.
+- `Polygon2D::IsConvex` uses exact orientation signs. Points on edges and repeated
+  consecutive vertices are allowed; a pentagram, a spike and a polygon without area
+  are not convex.
+- `Polygon2D::SignedArea` and `Centroid` work relative to a vertex, so they keep their
+  digits far from the origin. `Centroid` throws `GeometryError` if the area is zero up
+  to roundoff relative to the size of the polygon.
+- `SegmentLine2D::Intersection` lets segments touch within `Precision::GeometryEpsilon`,
+  and proportionally less for segments shorter than 1.
+- `Intersections::IntersectRayTriangle` treats a ray as parallel only if it is parallel
+  up to roundoff, for any size of the triangle and any length of the direction.
+
+## Boolean operations on polygons
+
+| Operation | Exact if | Result |
+|---|---|---|
+| `ClipPolygon(A, B)` | B is convex, in either orientation | One polygon, or an empty one |
+| `PolygonIntersectionApprox` | A or B is convex | One polygon, or none |
+| `PolygonUnionApprox` | A and B are convex | One polygon; both inputs if they have no common area |
+| `PolygonDifferenceApprox` (A - B) | B is convex | Pieces with disjoint interiors that together cover A - B |
+
+Exact means up to the rounding of new vertices. In the other cases the result is still
+the convex hull of the relevant points, which is only an approximation. A difference
+with a hole or a concave corner comes in several pieces: a 4 x 4 square without the
+2 x 2 square in its middle gives four, with a total area of 12.
+
+If a non-convex subject falls apart when it is clipped, the pieces come as one polygon
+with coinciding edges between them. Its area is right.

@@ -439,6 +439,7 @@ namespace MML
 		/// @brief Print tensor components to a stream.
 		void   Print(std::ostream& stream, int width, int precision) const
 		{
+			const PrintFormatting::StreamState state(stream);
 			stream << std::fixed << "(N = " << N << ")" << std::endl;
 
 			for (size_t i = 0; i < N; i++)

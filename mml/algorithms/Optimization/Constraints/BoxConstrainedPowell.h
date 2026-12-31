@@ -14,47 +14,17 @@
 #include <mml/algorithms/Optimization/Constraints/BoundConstraints.h>
 #include <mml/algorithms/Optimization/Multidim/Powell.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <string>
 
 namespace MML::Optimization
 {
-	namespace Detail
-	{
-		template<int N>
-		Matrix<Real> BuildPowellDirectionMatrix(const VectorN<Real, N>& start, const BoundConstraints& bounds)
-		{
-			Matrix<Real> directions(N, N, static_cast<MML::Real>(0.0));
-			for (int component = 0; component < N; ++component) {
-				Real sign = static_cast<MML::Real>(1.0);
-				if (bounds.IsUpperActive(start, component) && !bounds.IsLowerActive(start, component))
-					sign = -static_cast<MML::Real>(1.0);
-				directions(component, component) = sign;
-			}
-			return directions;
-		}
-
-		template<int N>
-		class PowellProjectedScalarFunction : public IScalarFunction<N>
-		{
-			const IScalarFunction<N>& _func;
-			const BoundConstraints& _bounds;
-			mutable int _evaluations = 0;
-
-		public:
-			PowellProjectedScalarFunction(const IScalarFunction<N>& func, const BoundConstraints& bounds)
-				: _func(func), _bounds(bounds) { }
-
-			Real operator()(const VectorN<Real, N>& point) const override
-			{
-				++_evaluations;
-				return _func(_bounds.Project(point));
-			}
-			int functionEvaluations() const noexcept { return _evaluations; }
-		};
-	}
-
+	/// @brief Powell's direction set method within bounds.
+	///
+	/// The line searches end at the bounds, so the objective is only evaluated within them. A starting
+	/// point outside is moved to the nearest point within.
 	class BoxConstrainedPowell
 	{
 		MultidimOptimizationConfig _config;
@@ -85,24 +55,27 @@ namespace MML::Optimization
 			AlgorithmTimer timer;
 
 			VectorN<Real, N> projectedStart = bounds.Project(start);
-			Detail::PowellProjectedScalarFunction<N> projectedFunc(func, bounds);
 			Powell optimizer(_config.tolerance, _config.max_iterations);
-			Matrix<Real> directions = Detail::BuildPowellDirectionMatrix(projectedStart, bounds);
-			MultidimOptimizationResult result = optimizer.Minimize(projectedFunc, projectedStart, directions);
-
-			VectorN<Real, N> rawXmin;
-			for (int component = 0; component < N; ++component)
-				rawXmin[component] = result.xmin[component];
-			VectorN<Real, N> projectedXmin = bounds.Project(rawXmin);
-
-			result.xmin = Vector<Real>(N);
-			for (int component = 0; component < N; ++component)
-				result.xmin[component] = projectedXmin[component];
-			if (result.function_evaluations == std::numeric_limits<int>::max())
-				throw MultidimOptimizationError("BoxConstrainedPowell: function evaluation counter overflow");
-			++result.function_evaluations;
-			result.fmin = func(projectedXmin);
-			ValidateMultidimFunctionValue(result.fmin, "BoxConstrainedPowell final evaluation");
+			Matrix<Real> directions = Matrix<Real>::Identity(N);
+			auto minimizeLine = [&](const IScalarFunction<N>& objective, VectorN<Real, N>& p, Real f, VectorN<Real, N>& xi) {
+				const VectorN<Real, N> from = p;
+				// Projection only removes rounding errors at the bounds
+				auto pointAt = [&](Real t) { return bounds.Project(from + xi * t); };
+				Real tMin = -std::numeric_limits<Real>::infinity(), tMax = std::numeric_limits<Real>::infinity();
+				for (int i = 0; i < N; ++i) {
+					if (xi[i] == 0) continue;
+					const Real toLower = (bounds.lower(i) - from[i]) / xi[i], toUpper = (bounds.upper(i) - from[i]) / xi[i];
+					tMin = std::max(tMin, std::min(toLower, toUpper));
+					tMax = std::min(tMax, std::max(toLower, toUpper));
+				}
+				const auto [step, value] = LineMinimizer::MinimizeWithin(
+					[&](Real t) { return objective(pointAt(t)); }, f, tMin, tMax, _config.tolerance);
+				p = pointAt(step);
+				xi = p - from;
+				return value;
+			};
+			MultidimOptimizationResult result = optimizer.MinimizeAlongLines<N>(func, projectedStart, directions, minimizeLine,
+				[&](const VectorN<Real, N>& point) { return bounds.IsFeasible(point, 0); });
 			result.algorithm_name = "BoxConstrainedPowell";
 			result.elapsed_time_ms = timer.elapsed_ms();
 			if (!result.converged) {

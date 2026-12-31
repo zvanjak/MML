@@ -247,7 +247,7 @@ consume `max_steps`; budget exhaustion preserves the accepted partial solution.
 struct DAESolverConfig {
     Real step_size = 0.01;          // Fixed step or adaptive initial step
     int max_newton_iter = 20;       // Newton iterations per step
-    Real newton_tol = 1e-8;         // Newton convergence tolerance
+    Real newton_tol = 1e-8;         // Newton tolerance: relative for x, absolute for g (constraint_tol if that is smaller)
     Real constraint_tol = 1e-10;    // Constraint satisfaction tolerance
     int max_steps = 100000;         // Maximum integration steps
     Real abs_tolerance = 1e-10;     // Adaptive absolute tolerance
@@ -356,7 +356,9 @@ auto result = SolveDAEBDF2(system, t0, x0, y0, tEnd, config);
 ```
 
 The adapter computes `df/dx`, `df/dy`, `dg/dx`, and `dg/dy`, and supports the
-combined `allJacobians` path. Automatic-differentiation and sparse Jacobian
+combined `allJacobians` path. The step adapts to the size of each variable and to the
+domain of the equations, so states in small units and terms such as `sqrt(x)` work. A
+step given to the constructor is used as it is. Automatic-differentiation and sparse Jacobian
 policies are future scalability work; they are not required for current dense
 index-1 solvers.
 
@@ -406,7 +408,10 @@ Actions are:
 
 `DAEEventResult` contains the integration diagnostics, chronological event
 records with both `x` and `y`, terminal-event status, and final state. Event
-states are projected onto the constraint manifold before use.
+states are projected onto the constraint manifold before use. After a Newton failure the
+step is halved, down to `min_step_size`, as in `SolveDAEBackwardEuler`. Double crossings in a
+step, simultaneous events and restarts that pile up behave as for ODE events, see
+[Differential equations solvers](Differential_equations_solvers.md).
 
 ## DAE System Interface
 

@@ -1,7 +1,7 @@
 /////////////////////////////////////////////////////////////////////////////////////
 //  __ __ __ __ _                                                                  //
 // |  |  |  |  | |    Minimal Math Library for Modern C++                          //
-// | | | | | | | |__  version 2.0                                                  //
+// | | | | | | | |__  version 2.1                                                  //
 // |_| |_|_| |_|____| https://github.com/zvanjak/mml                               //
 //                                                                                 //
 // Copyright: 2023 - 2026, Zvonimir Vanjak                                         //

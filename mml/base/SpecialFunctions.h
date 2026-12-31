@@ -420,46 +420,42 @@ namespace MML
 
 		namespace SpecialFunctionsDetail
 		{
-			// Numerical Recipes modified Lentz fraction, without the exponential prefactor.
-			inline Real BetaFraction(Real x, Real a, Real b)
+			// I_x(a,b)*a*B(a,b)/(x^a*y^b), y = 1 - x, by continued fraction (9) of Didonato and Morris,
+			// "Significant digit computation of the incomplete beta function ratios" (1992). It works with
+			// a*y - b*x; the fraction in Numerical Recipes starts with 1 - (a+b)*x/(a+1), which cancels
+			// when one shape is large and the other small.
+			inline ShapeReal BetaFraction(ShapeReal x, ShapeReal a, ShapeReal b, ShapeReal y)
 			{
-				const Real qab = a + b;
-				const Real fpmin = std::numeric_limits<Real>::min() / std::numeric_limits<Real>::epsilon();
-				const Real qap = a + MML::Real(1.0);
-				const Real qam = a - MML::Real(1.0);
-				Real c = 1.0;
-				Real d = MML::Real(1.0) - qab * x / qap;
-				if (std::abs(d) < fpmin) d = fpmin;
-				d = MML::Real(1.0) / d;
-				Real h = d;
-				Real residual = 0;
+				using S = ShapeReal;
+				const S fpmin = std::numeric_limits<S>::min() / std::numeric_limits<S>::epsilon();
+				auto nonZero = [fpmin](S value) { return std::abs(value) < fpmin ? fpmin : value; };
+				const S sum = a + b, difference = a * y - b * x + 1;
+				S h = nonZero(a / (a + 1) * difference);
+				S c = h, d = 0;
+				S residual = 0;
 				for (int m = 1; m <= Precision::IncompleteBetaMaxIterations; m++)
 				{
-					int m2 = 2 * m;
-					Real aa = (Real(m) / (a + m2)) * ((b - m) / (qam + m2)) * x;
-					d = MML::Real(1.0) + aa * d;
-					if (std::abs(d) < fpmin) d = fpmin;
-					c = MML::Real(1.0) + aa / c;
-					if (std::abs(c) < fpmin) c = fpmin;
-					d = MML::Real(1.0) / d;
-					h *= d * c;
-
-					aa = -((a + m) / (a + m2)) * (((qab + m) / (qap + m2)) * x);
-					d = MML::Real(1.0) + aa * d;
-					if (std::abs(d) < fpmin) d = fpmin;
-					c = MML::Real(1.0) + aa / c;
-					if (std::abs(c) < fpmin) c = fpmin;
-					d = MML::Real(1.0) / d;
-					Real del = d * c;
-					h *= del;
+					const S odd = a + 2 * m - 1;
+					const S term = m * ((b - m) / odd) * x;
+					const S numerator = (a + m - 1) / odd * (sum + m - 1) * x * term;
+					const S denominator = m + term + (a + m) / (odd + 2) * (difference + m * (1 + y));
+					d = 1 / nonZero(denominator + numerator * d);
+					c = nonZero(denominator + numerator / c);
+					const S change = c * d;
+					h *= change;
 					if (!std::isfinite(h) || h <= 0)
 						throw NumericalMethodError("SpecialFunctions incomplete beta fraction became non-finite or non-positive");
-					residual = std::abs(del - 1);
+					residual = std::abs(change - 1);
 					if (residual <= Precision::Eps)
-						return h;
+						return a / h;
 				}
 				throw ConvergenceError("SpecialFunctions incomplete beta exhausted its iteration budget",
-					Precision::IncompleteBetaMaxIterations, residual);
+					Precision::IncompleteBetaMaxIterations, static_cast<Real>(residual));
+			}
+
+			inline Real BetaFraction(Real x, Real a, Real b)
+			{
+				return static_cast<Real>(BetaFraction(ShapeReal(x), ShapeReal(a), ShapeReal(b), 1 - ShapeReal(x)));
 			}
 
 			inline ShapeReal SmallBetaNormalizationRatio(ShapeReal a, ShapeReal b)
@@ -512,7 +508,9 @@ namespace MML
 					Precision::IncompleteBetaMaxIterations, static_cast<Real>(std::abs(term)));
 			}
 
-			inline ShapeReal BetaLogFrontOverA(ShapeReal x, ShapeReal logX, ShapeReal logY, ShapeReal a, ShapeReal b)
+			/// log(x^a*y^b/(a*B(a,b))) for y = 1 - x. The caller passes both, because the smaller one
+			/// cannot be recovered from the other without losing digits.
+			inline ShapeReal BetaLogFrontOverA(ShapeReal x, ShapeReal y, ShapeReal logX, ShapeReal logY, ShapeReal a, ShapeReal b)
 			{
 				using S = ShapeReal;
 				const S sum = a + b;
@@ -521,14 +519,14 @@ namespace MML
 				if (a >= Precision::ForwardShapeStirlingMin && b >= Precision::ForwardShapeStirlingMin) {
 					const S smaller = std::min(a, b), larger = std::max(a, b);
 					const S sumError = (larger - sum) + smaller;
-					const S numerator = std::fma(sum, x, -a) + sumError * x;
+					const S numerator = x <= y ? std::fma(sum, x, -a) + sumError * x : -(std::fma(sum, y, -b) + sumError * y);
 					const S deviance = a * LogOnePlusMinusX(numerator / a) + b * LogOnePlusMinusX(-numerator / b);
 					return deviance + (std::log(smaller) - std::log1p(smaller / larger)
 						- std::log(S(2) * Constants::PI)) / 2
 						- StirlingCorrection(a) - StirlingCorrection(b) + StirlingCorrection(sum) - std::log(a);
 				}
 				if (a >= Precision::ForwardShapeStirlingMin)
-					return BetaLogFrontOverA(1 - x, logY, logX, b, a) + std::log(b) - std::log(a);
+					return BetaLogFrontOverA(y, x, logY, logX, b, a) + std::log(b) - std::log(a);
 				if (b >= Precision::ForwardShapeStirlingMin) {
 					const S ratio = a / b;
 					const S logProduct = x > 0 ? std::log(b * x) : logX + std::log(b);
@@ -563,7 +561,7 @@ namespace MML
 						+ direction * (numerator * relativeX / y) * t);
 				}, endpoint);
 				const S logX = std::log(x), logY = std::log1p(-x);
-				return BetaLogFrontOverA(x, logX, logY, a, b) + std::log(a)
+				return BetaLogFrontOverA(x, 1 - S(x), logX, logY, a, b) + std::log(a)
 					+ std::log(relativeX) - logY + std::log(integral);
 			}
 
@@ -593,13 +591,13 @@ namespace MML
 				if (std::min(a, b) >= Precision::ForwardShapeStirlingMin && sum >= Precision::ForwardShapeQuadratureSwitch && x > 0)
 					direct = BetaQuadratureLog(x, a, b, lower);
 				else if (lower)
-					direct = BetaLogFrontOverA(x, logX, logY, a, b) + std::log(S(BetaFraction(x, a, b)));
+					direct = BetaLogFrontOverA(x, 1 - S(x), logX, logY, a, b) + std::log(BetaFraction(S(x), S(a), S(b), 1 - S(x)));
 				else
-					direct = BetaLogFrontOverA(1 - S(x), logY, logX, b, a) + std::log(S(BetaFraction(1 - x, b, a)));
+					direct = BetaLogFrontOverA(1 - S(x), x, logY, logX, b, a) + std::log(BetaFraction(1 - S(x), S(b), S(a), S(x)));
 				if (upper == lower && direct >= -Precision::SqrtEps) {
 					const S opposite = lower
-						? BetaLogFrontOverA(1 - S(x), logY, logX, b, a) + std::log(S(BetaFraction(1 - x, b, a)))
-						: BetaLogFrontOverA(x, logX, logY, a, b) + std::log(S(BetaFraction(x, a, b)));
+						? BetaLogFrontOverA(1 - S(x), x, logY, logX, b, a) + std::log(BetaFraction(1 - S(x), S(b), S(a), S(x)))
+						: BetaLogFrontOverA(x, 1 - S(x), logX, logY, a, b) + std::log(BetaFraction(S(x), S(a), S(b), 1 - S(x)));
 					return CheckedShapeLogProbability(opposite);
 				}
 				const S logTail = CheckedShapeLogProbability(direct);
@@ -643,7 +641,7 @@ namespace MML
 		///////////////////////////////////////////////////////////////////////
 
 		/// @brief Digamma ψ(x) = d/dx ln Γ(x).
-		/// @details Reflection for x < 0.5, recurrence up to x >= 6, then asymptotic Bernoulli series.
+		/// @details Reflection for x < 0.5, recurrence up to x >= 15, then asymptotic Bernoulli series.
 		/// @throws DomainError at non-positive integers (poles).
 		inline Real Digamma(Real x)
 		{
@@ -655,32 +653,36 @@ namespace MML
 				result -= Constants::PI / std::tan(Constants::PI * x);
 				x = MML::Real(1.0) - x;
 			}
-			while (x < MML::Real(6.0)) { result -= MML::Real(1.0) / x; x += MML::Real(1.0); }
+			while (x < MML::Real(15.0)) { result -= MML::Real(1.0) / x; x += MML::Real(1.0); }
 
 			const Real inv = MML::Real(1.0) / x;
 			const Real inv2 = inv * inv;
 			result += std::log(x) - MML::Real(0.5) * inv;
 			result -= inv2 * (static_cast<MML::Real>(1.0) / 12 - inv2 * (static_cast<MML::Real>(1.0) / 120 - inv2 * (static_cast<MML::Real>(1.0) / 252
-				- inv2 * (static_cast<MML::Real>(1.0) / 240 - inv2 * (static_cast<MML::Real>(1.0) / 132)))));
+				- inv2 * (static_cast<MML::Real>(1.0) / 240 - inv2 * (static_cast<MML::Real>(1.0) / 132
+				- inv2 * (static_cast<MML::Real>(691.0) / 32760))))));
 			return result;
 		}
 
 		/// @brief Trigamma ψ'(x).
-		/// @details Reflection for x < 0.5, recurrence up to x >= 6, then asymptotic series.
+		/// @details Reflection for x < 0.5, recurrence up to x >= 15, then asymptotic series.
+		/// @throws DomainError at non-positive integers (poles).
 		inline Real Trigamma(Real x)
 		{
+			if (x <= 0.0 && x == std::floor(x)) throw DomainError("SpecialFunctions::Trigamma - pole at non-positive integer");
 			if (x < 0.5)
 			{
 				const Real s = std::sin(Constants::PI * x);
 				return (Constants::PI * Constants::PI) / (s * s) - Trigamma(MML::Real(1.0) - x);
 			}
 			Real result = 0.0;
-			while (x < MML::Real(6.0)) { result += MML::Real(1.0) / (x * x); x += MML::Real(1.0); }
+			while (x < MML::Real(15.0)) { result += MML::Real(1.0) / (x * x); x += MML::Real(1.0); }
 
 			const Real inv = MML::Real(1.0) / x;
 			const Real inv2 = inv * inv;
 			result += inv + MML::Real(0.5) * inv2 + inv * inv2 * (static_cast<MML::Real>(1.0) / 6 - inv2 * (static_cast<MML::Real>(1.0) / 30
-				- inv2 * (static_cast<MML::Real>(1.0) / 42 - inv2 * (static_cast<MML::Real>(1.0) / 30))));
+				- inv2 * (static_cast<MML::Real>(1.0) / 42 - inv2 * (static_cast<MML::Real>(1.0) / 30
+				- inv2 * (static_cast<MML::Real>(5.0) / 66 - inv2 * (static_cast<MML::Real>(691.0) / 2730 - inv2 * (static_cast<MML::Real>(7.0) / 6)))))));
 			return result;
 		}
 
@@ -728,11 +730,14 @@ namespace MML
 
 		/// @brief Inverse error function erf⁻¹(x), x in (-1,1).
 		/// @details Giles (2010) rational initial guess refined by two Halley iterations against erf.
+		///          For |x| > 0.5 the distance to 1 decides the result: ErfcInv(1 - |x|) keeps its digits.
+		inline Real ErfcInv(Real y);
 		inline Real ErfInv(Real x)
 		{
 			if (x <= -1.0) { if (x == -1.0) return -std::numeric_limits<Real>::infinity(); throw DomainError("SpecialFunctions::ErfInv - |x| must be <= 1"); }   // tol-ok: exact special value at the domain edge
 			if (x >= 1.0) { if (x == 1.0) return std::numeric_limits<Real>::infinity(); throw DomainError("SpecialFunctions::ErfInv - |x| must be <= 1"); }
 			if (x == 0.0) return 0.0;
+			if (std::abs(x) > Real(0.5)) return std::copysign(ErfcInv(1 - std::abs(x)), x);   // 1 - |x| is exact
 
 			Real w = -std::log((MML::Real(1.0) - x) * (MML::Real(1.0) + x));
 			Real p;
@@ -770,7 +775,7 @@ namespace MML
 			{
 				Real err = std::erf(res) - x;
 				Real deriv = twoOverSqrtPi * std::exp(-res * res);
-				res -= err / (deriv - res * err);   // Halley step
+				res -= err / (deriv + res * err);   // Halley step: erf'' = -2x erf'
 			}
 			return res;
 		}
@@ -1002,7 +1007,7 @@ namespace MML
 					const Real logTail = evaluate(logX);
 					const Real error = logTail - logTarget;
 					const Real x = std::exp(logX), logY = std::log1p(-x);
-					const Real logFront = static_cast<Real>(BetaLogFrontOverA(x, logX, logY, a, b)) + std::log(a);
+					const Real logFront = static_cast<Real>(BetaLogFrontOverA(x, 1 - ShapeReal(x), logX, logY, a, b)) + std::log(a);
 					const Real rate = std::exp(logFront - logY - logTail);
 					const Real tolerance = targetTolerance + Precision::Eps *
 						(1 + std::abs(logFront) + std::abs(logTail) + 2 * rate);
@@ -1053,6 +1058,7 @@ namespace MML
 			if (n < 0 || x < 0.0 || (x == 0.0 && (n == 0 || n == 1)))
 				throw DomainError("SpecialFunctions::ExpIntegralEn - bad arguments");
 
+			if (std::isinf(x)) return 0;
 			if (n == 0) return std::exp(-x) / x;
 			if (x == MML::Real(0.0)) return MML::Real(1.0) / nm1;
 
@@ -1259,9 +1265,8 @@ namespace MML
 					Precision::DawsonMaxTerms, term / sum);
 			}
 
-			const int NMAX = 6;
+			const int NMAX = 18;
 			const Real H = Precision::DawsonSamplingStep;
-			const Real A1 = static_cast<MML::Real>(2.0) / static_cast<MML::Real>(3.0), A2 = static_cast<MML::Real>(0.4), A3 = static_cast<MML::Real>(2.0) / static_cast<MML::Real>(7.0);
 			static const std::array<Real, NMAX> ctab = [] {
 				std::array<Real, NMAX> c{};
 				for (int i = 0; i < NMAX; i++) { Real t = (MML::Real(2.0) * i + MML::Real(1.0)) * Precision::DawsonSamplingStep; c[i] = std::exp(-t * t); }
@@ -1270,8 +1275,14 @@ namespace MML
 
 			if (xx < Precision::DawsonSmallLimit)
 			{
-				Real x2 = x * x;
-				return x * (MML::Real(1.0) - A1 * x2 * (MML::Real(1.0) - A2 * x2 * (MML::Real(1.0) - A3 * x2)));
+				// D(x) = x * sum (-2x^2)^k / (2k+1)!!
+				Real sum = 1, term = 1;
+				for (int k = 1; std::abs(term) > Precision::Eps * sum; ++k)
+				{
+					term *= -2 * x * x / (2 * k + 1);
+					sum += term;
+				}
+				return x * sum;
 			}
 
 			int n0 = 2 * int(0.5 * xx / H + 0.5);
@@ -1300,6 +1311,7 @@ namespace MML
 			const int MAXIT = 100;
 
 			Real ax = std::abs(x);
+			if (ax * eps > 1) { s = c = std::copysign(Real(0.5), x); return; }   // the oscillation 1/(pi x) is below rounding
 			if (ax < std::sqrt(fpmin)) { s = 0.0; c = ax; }
 			else if (ax <= XMIN)
 			{
@@ -1436,7 +1448,8 @@ namespace MML
 		///////////////////////////////////////////////////////////////////////
 
 		/// @brief Computes all four Airy functions Ai(x), Bi(x), Ai'(x), Bi'(x) at once.
-		/// @details Maclaurin series for |x| < 6, DLMF asymptotic expansions beyond.
+		/// @details Maclaurin series for about -7 < x < 9 (from -4 in float), DLMF asymptotic expansions beyond. The series of
+		///          Ai and Ai' cancels for larger x; from x = 2 they come from Bessel K instead.
 		inline void Airy(Real x, Real& ai, Real& bi, Real& aip, Real& bip)
 		{
 			const Real sqrtPi = std::sqrt(Constants::PI);
@@ -1444,7 +1457,10 @@ namespace MML
 			const Real c2 = static_cast<MML::Real>(0.2588194037928068);   // -Ai'(0)
 			const Real eps = std::numeric_limits<Real>::epsilon();
 
-			if (std::abs(x) < static_cast<MML::Real>(6.0))
+			// For x < 0 the series loses exp(z) by cancellation and the expansion stops at exp(-2z),
+			// z = 2/3 |x|^(3/2). Both are equally good where exp(-3z) = eps.
+			const Real negativeLimit = -std::pow(-std::log(eps) / 2, static_cast<MML::Real>(2.0) / 3);
+			if (x > negativeLimit && x < static_cast<MML::Real>(9.0))
 			{
 				const Real sqrt3 = std::sqrt(static_cast<MML::Real>(3.0));
 				if (x == 0.0) { ai = c1; bi = sqrt3 * c1; aip = -c2; bip = sqrt3 * c2; return; }
@@ -1463,6 +1479,25 @@ namespace MML
 				bi = sqrt3 * (c1 * F + c2 * G);
 				aip = c1 * Fp - c2 * Gp;
 				bip = sqrt3 * (c1 * Fp + c2 * Gp);
+				if (x >= static_cast<MML::Real>(2.0))
+				{
+					// DLMF 9.6.2, 9.6.3 and 10.32.9: K_nu(z) = int_0^inf exp(-z cosh t) cosh(nu t) dt.
+					// The trapezoidal rule converges exponentially for this integrand.
+					const Real z = 2 * x * std::sqrt(x) / 3, h = static_cast<MML::Real>(0.125);
+					Real k13 = static_cast<MML::Real>(0.5), k23 = static_cast<MML::Real>(0.5);
+					for (int j = 1; ; j++)
+					{
+						const Real tj = j * h, half = std::sinh(tj / 2);
+						const Real weight = std::exp(-2 * z * half * half);
+						const Real term = weight * std::cosh(2 * tj / 3);
+						k13 += weight * std::cosh(tj / 3);
+						k23 += term;
+						if (term <= eps * eps) break;
+					}
+					const Real scale = h * std::exp(-z) / Constants::PI;
+					ai = scale * std::sqrt(x / 3) * k13;
+					aip = -scale * x / sqrt3 * k23;
+				}
 				return;
 			}
 

@@ -187,6 +187,9 @@ namespace MML::AD
     Dual<T> sqrt(const Dual<T>& x) {
 			using std::sqrt;
 			T sq = sqrt(x.value);
+			// At 0 the slope is infinite, but what does not depend on the variable has the derivative 0
+			if (Detail::IsZero(x.deriv) && Detail::Primal(x.value) == 0)
+				return Dual<T>(sq, T(0));
 			return Dual<T>(sq, x.deriv / (T(2) * sq));
     }
 
@@ -261,7 +264,9 @@ namespace MML::AD
     Dual<T> asin(const Dual<T>& x) {
 			using std::asin;
 			using std::sqrt;
-			T denom = sqrt(T(1) - x.value * x.value);
+			if (Detail::IsZero(x.deriv) && std::abs(Detail::Primal(x.value)) == 1)
+				return Dual<T>(asin(x.value), T(0));
+			T denom = sqrt((T(1) - x.value) * (T(1) + x.value));
 			return Dual<T>(asin(x.value), x.deriv / denom);
 		}
 
@@ -270,7 +275,9 @@ namespace MML::AD
     Dual<T> acos(const Dual<T>& x) {
 			using std::acos;
 			using std::sqrt;
-			T denom = sqrt(T(1) - x.value * x.value);
+			if (Detail::IsZero(x.deriv) && std::abs(Detail::Primal(x.value)) == 1)
+				return Dual<T>(acos(x.value), T(0));
+			T denom = sqrt((T(1) - x.value) * (T(1) + x.value));
 			return Dual<T>(acos(x.value), -x.deriv / denom);
 		}
 
@@ -297,12 +304,15 @@ namespace MML::AD
 			return Dual<T>(cosh(x.value), sinh(x.value) * x.deriv);
 		}
 
-    /// Hyperbolic tangent: d/dx(tanh(x)) = sech²(x) = 1 - tanh²(x)
+    /// Hyperbolic tangent: d/dx(tanh(x)) = sech²(x)
     template<typename T>
     Dual<T> tanh(const Dual<T>& x) {
+			using std::exp;
 			using std::tanh;
-			T th = tanh(x.value);
-			return Dual<T>(th, (T(1) - th * th) * x.deriv);
+			// sech(x) from exp(-|x|): 1 - tanh²(x) cancels for large |x|
+			const T e = exp(x.value >= T(0) ? -x.value : x.value);
+			const T sech = T(2) * e / (T(1) + e * e);
+			return Dual<T>(tanh(x.value), sech * sech * x.deriv);
     }
 
     /// Absolute value: d/dx(|x|) = sign(x) = x/|x|
@@ -334,8 +344,10 @@ namespace MML::AD
     Dual<T> atan2(const Dual<T>& y, const Dual<T>& x) {
         // d/dx atan2(y,x) = -y/(x²+y²)
         // d/dy atan2(y,x) = x/(x²+y²)
-        T denom = x.value * x.value + y.value * y.value;
-        T d = (x.value * y.deriv - y.value * x.deriv) / denom;
+        // Scaled, because x² + y² can overflow or underflow
+        const T scale(std::max(std::abs(Detail::Primal(x.value)), std::abs(Detail::Primal(y.value))));
+        const T u = x.value / scale, v = y.value / scale;
+        T d = (u * y.deriv - v * x.deriv) / (u * u + v * v) / scale;
 				using std::atan2;
 				return Dual<T>(atan2(y.value, x.value), d);
 		}

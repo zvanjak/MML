@@ -45,7 +45,7 @@ namespace MML {
       }
       if (largest == 0) return 0;
       int exponent;
-      std::frexp(largest, &exponent);
+      static_cast<void>(std::frexp(largest, &exponent));
       --exponent;
       const auto normalizeComponent = [exponent](Real value) {
         const Real scaled = std::scalbn(value, -exponent);
@@ -86,6 +86,102 @@ namespace MML {
       for (const auto& root : roots)
         if (!std::isfinite(std::abs(root)))
           throw RootFindingError("Polynomial root arithmetic is not representable");
+    }
+
+    /// Polynomial in y = x / 2^exponent, with the roots x = 0 taken out.
+    /// The iterative finders work on this form, so that their tolerances and
+    /// starting points do not depend on the unit of x.
+    struct ScaledPolynomial {
+      std::vector<Real> coefficients;  ///< ascending powers of y; first and last are nonzero
+      int exponent = 0;                ///< the geometric mean of the roots in y is about 1
+      int zeroRoots = 0;               ///< multiplicity of the root x = 0
+    };
+
+    inline ScaledPolynomial ScaleRoots(const PolynomReal& polynomial) {
+      const auto normalized = NormalizePolynomial(polynomial).first;
+      ScaledPolynomial result;
+      int degree = normalized.degree();
+      while (result.zeroRoots < degree && normalized[result.zeroRoots] == 0)
+        ++result.zeroRoots;
+      degree -= result.zeroRoots;
+      result.coefficients.resize(degree + 1);
+      for (int index = 0; index <= degree; ++index)
+        result.coefficients[index] = normalized[index + result.zeroRoots];
+      if (degree < 1) return result;
+
+      result.exponent = static_cast<int>(std::lround(
+        (std::log2(std::abs(result.coefficients[0])) - std::log2(std::abs(result.coefficients[degree]))) / degree));
+      const auto shift = [&](int index) { return static_cast<long long>(result.exponent) * index; };
+      long long largest = std::numeric_limits<long long>::min();
+      for (int index = 0; index <= degree; ++index)
+        if (result.coefficients[index] != 0)
+          largest = std::max(largest, std::ilogb(result.coefficients[index]) + shift(index));
+      for (int index = 0; index <= degree; ++index) {
+        if (result.coefficients[index] == 0) continue;
+        const long long power = shift(index) - largest;
+        result.coefficients[index] = std::scalbln(result.coefficients[index], static_cast<long>(
+          std::clamp<long long>(power, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()))); // tol-ok: integer exponent range, not a tolerance
+        if (result.coefficients[index] == 0 || !std::isfinite(result.coefficients[index]))
+          throw RootFindingError("Polynomial scaling loses a nonzero coefficient");
+      }
+      return result;
+    }
+
+    /// Improve a root by Newton steps on the undeflated polynomial.
+    /// A step is kept only if it makes the residual smaller.
+    inline Complex RefineRoot(const std::vector<Real>& coefficients, Complex x) {
+      const int degree = static_cast<int>(coefficients.size()) - 1;
+      const auto evaluate = [&](Complex point, Complex& derivative) {
+        Complex value = coefficients[degree];
+        derivative = Complex(0);
+        for (int index = degree - 1; index >= 0; --index) {
+          derivative = derivative * point + value;
+          value = value * point + coefficients[index];
+        }
+        return value;
+      };
+      Complex derivative;
+      Complex value = evaluate(x, derivative);
+      for (int step = 0; step < 3 && value != Complex(0) && derivative != Complex(0); ++step) {
+        const Complex next = x - value / derivative;
+        Complex nextDerivative;
+        const Complex nextValue = evaluate(next, nextDerivative);
+        if (!(std::abs(nextValue) < std::abs(value))) break;
+        x = next;
+        value = nextValue;
+        derivative = nextDerivative;
+      }
+      return x;
+    }
+
+    /// Append the roots of the scaled polynomial, in the units of x, and the roots x = 0.
+    inline void AppendRoots(const ScaledPolynomial& scaled, const std::vector<Complex>& scaledRoots,
+                            Vector<Complex>& roots) {
+      for (Complex root : scaledRoots) {
+        root = RefineRoot(scaled.coefficients, root);
+        if (std::abs(root.imag()) <= Precision::FewRoundingErrors * std::abs(root.real()))
+          root = Complex(root.real(), 0);
+        root = Complex(std::scalbn(root.real(), scaled.exponent), std::scalbn(root.imag(), scaled.exponent));
+        RequireFiniteRoots({root});
+        roots.push_back(root);
+      }
+      for (int index = 0; index < scaled.zeroRoots; ++index)
+        roots.push_back(Complex(0));
+    }
+
+    /// Divide a*x^3 + b*x^2 + c*x + d by (x - root), root real and nonzero.
+    /// The coefficients of the quotient come from the side of the largest term, which keeps the
+    /// digits of the other two roots (Peters and Wilkinson, "Practical Problems Arising in the
+    /// Solution of Polynomial Equations", 1971).
+    inline std::array<Real, 3> DeflateCubic(Real a, Real b, Real c, Real d, Real root) {
+      const Real terms[] = {std::abs(d), std::abs(c * root), std::abs(b * root * root),
+                            std::abs(a * root * root * root)};
+      const auto largest = std::max_element(std::begin(terms), std::end(terms)) - std::begin(terms);
+      const Real middleForward = b + a * root;
+      const Real lowBackward = -d / root;
+      if (largest == 0) return {a, middleForward, c + middleForward * root};
+      if (largest == 1) return {a, middleForward, lowBackward};
+      return {a, (lowBackward - c) / root, lowBackward};
     }
   }
   /***************************************************************************************************
@@ -201,15 +297,54 @@ namespace MML {
     const Real scaleD = std::abs(POW3(scaledQ)) + POW2(scaledR);
     const Real tolD = Real(64.0) * std::numeric_limits<Real>::epsilon() * scaleD;
 
-    if (std::abs(D) <= tolD) // Repeated real roots: x1 = -A/3 + 2S, x2 = x3 = -A/3 - S
+    // Roots of very different size also make D small; a repeated root must satisfy the equation.
+    const auto isRoot = [&](Real x) {
+      const Real terms = std::abs(d) + std::abs(x) * (std::abs(c) + std::abs(x) * (std::abs(b) + std::abs(x) * std::abs(a)));
+      return std::abs(d + x * (c + x * (b + x * a))) <= Precision::RoundoffZeroThreshold * terms;
+    };
+    // The closed form loses the digits of the small roots when the sizes differ much. Find one root
+    // accurately, and the other two from the remaining quadratic equation.
+    const auto refineFrom = [&](Real root) {
+      root = PolynomialRootDetail::RefineRoot({d, c, b, a}, Complex(root)).real();
+      if (root == 0) return false;
+      const auto quotient = PolynomialRootDetail::DeflateCubic(a, b, c, d, root);
+      Complex y1, y2;
+      const int realRoots = SolveQuadratic(quotient[0], quotient[1], quotient[2], y1, y2);
+      if (D < 0) {
+        if (realRoots != 2) return false;
+        std::array<Real, 3> sorted{root, y1.real(), y2.real()};
+        std::sort(sorted.begin(), sorted.end());
+        x1 = sorted[2]; x2 = sorted[0]; x3 = sorted[1];
+      } else {
+        if (realRoots != 0) return false;
+        if (y1.imag() < 0) std::swap(y1, y2);
+        x1 = root; x2 = y1; x3 = y2;
+      }
+      return true;
+    };
+
+    const Real repeatedS = rootScale * std::cbrt(scaledR);
+    const Real repeatedRoot = -A / Real(3.0) - repeatedS;
+    if (std::abs(D) <= tolD && isRoot(repeatedRoot)) // Repeated real roots: x1 = -A/3 + 2S, x2 = x3 = -A/3 - S
     {
-      Real S = rootScale * std::cbrt(scaledR);
-      x1 = -A / Real(3.0) + Real(2.0) * S;
-      x2 = x3 = Complex(-A / Real(3.0) - S);
+      x1 = -A / Real(3.0) + Real(2.0) * repeatedS;
+      x2 = x3 = Complex(repeatedRoot);
       PolynomialRootDetail::RequireFiniteRoots({x1, x2, x3});
       return 3;
     }
-    else if (D > 0) // One real root and a complex conjugate pair
+    if (std::abs(D) <= tolD) {
+      // Nearly repeated on the scale of the largest root only: its quadratic decides about the others.
+      const Real root = PolynomialRootDetail::RefineRoot({d, c, b, a}, Complex(-A / Real(3.0) + Real(2.0) * repeatedS)).real();
+      const auto quotient = PolynomialRootDetail::DeflateCubic(a, b, c, d, root);
+      Complex y1, y2;
+      D = SolveQuadratic(quotient[0], quotient[1], quotient[2], y1, y2) == 2 ? -tolD : tolD;
+      if (refineFrom(root)) {
+        PolynomialRootDetail::RequireFiniteRoots({x1, x2, x3});
+        return D < 0 ? 3 : 1;
+      }
+    }
+
+    if (D > 0) // One real root and a complex conjugate pair
     {
       // Stable Cardano: take the cube root with no cancellation, get the other from S*T = -Q
       // (Numerical Recipes §5.6; S + T would otherwise lose digits when |R| ≈ sqrt(D)).
@@ -224,6 +359,7 @@ namespace MML {
            Complex(0, std::sqrt(Real(3.0)) * (S - T) / Real(2.0)); // Complex root
       x3 = -A / Real(3.0) - (S + T) / Real(2.0) -
            Complex(0, std::sqrt(Real(3.0)) * (S - T) / Real(2.0)); // Complex root
+      refineFrom(x1.real());
       PolynomialRootDetail::RequireFiniteRoots({x1, x2, x3});
 
       return 1;
@@ -240,6 +376,7 @@ namespace MML {
       x3 = Real(2.0) * std::sqrt(-Q) *
                std::cos((theta + Real(4.0) * Constants::PI) / Real(3.0)) -
            A / Real(3.0);
+      refineFrom(std::abs(x1) >= std::abs(x2) ? x1.real() : x2.real());
       PolynomialRootDetail::RequireFiniteRoots({x1, x2, x3});
 
       return 3;
@@ -273,8 +410,18 @@ namespace MML {
     Real R = D - Real(0.25) * A * C + AA * B / Real(16.0) -
              Real(3.0) * AA * AA / Real(256.0);
 
-    // Special case: biquadratic (Q ≈ 0) -> solve t^2 + P t + R = 0 where t = y^2
-    if (std::abs(Q) <= Constants::Eps) {
+    // The closed form has a rounding error on the scale of the largest root
+    const auto refineRoots = [&] {
+      const std::vector<Real> ascending{e, d, c, b, a};
+      for (Complex* root : {&x1, &x2, &x3, &x4})
+        *root = PolynomialRootDetail::RefineRoot(ascending, *root);
+      PolynomialRootDetail::RequireFiniteRoots({x1, x2, x3, x4});
+    };
+
+    // Special case: biquadratic (Q is zero up to the rounding of its terms)
+    // -> solve t^2 + P t + R = 0 where t = y^2
+    const Real termsQ = std::abs(C) + Real(0.5) * std::abs(A * B) + std::abs(AA * A) / Real(8.0);
+    if (std::abs(Q) <= Precision::FewRoundingErrors * termsQ) {
       Complex t1, t2;
       SolveQuadratic(Complex(Real(1.0)), Complex(P), Complex(R), t1, t2);
 
@@ -282,7 +429,7 @@ namespace MML {
       x2 = -std::sqrt(t1) - A / Real(4.0);
       x3 = std::sqrt(t2) - A / Real(4.0);
       x4 = -std::sqrt(t2) - A / Real(4.0);
-      PolynomialRootDetail::RequireFiniteRoots({x1, x2, x3, x4});
+      refineRoots();
       return;
     }
 
@@ -319,7 +466,7 @@ namespace MML {
     x2 = y2 - A / Real(4.0);
     x3 = y3 - A / Real(4.0);
     x4 = y4 - A / Real(4.0);
-    PolynomialRootDetail::RequireFiniteRoots({x1, x2, x3, x4});
+    refineRoots();
   }
 
 	namespace RootFinding {
@@ -411,99 +558,78 @@ namespace MML {
 		///            maxIter iterations with O(n) polynomial evaluation per iteration.
 		///
 		/// @param poly      Polynomial with real coefficients
-		/// @param tol       Convergence tolerance (default: 1e-10)
+		/// @param tol       Convergence tolerance for the relative change of a root (default: 1e-10)
 		/// @param maxIter   Maximum iterations per root (default: 100)
 		/// @return Vector of all complex roots
 		static Vector<Complex> LaguerreRoots(const PolynomReal& poly, Real tol = Precision::PolynomialRootTolerance, int maxIter = 100) {
 			if (!std::isfinite(tol) || tol <= 0 || maxIter <= 0)
 				throw ArgumentError("LaguerreRoots: tolerance and iteration budget must be positive");
-			const auto normalized = PolynomialRootDetail::NormalizePolynomial(poly).first;
+			const auto scaled = PolynomialRootDetail::ScaleRoots(poly);
+			const int degree = static_cast<int>(scaled.coefficients.size()) - 1;
 			Vector<Complex> roots;
-			int degree = poly.degree();
-
-			if (degree <= 0)
-				return roots;
-
-			// Work with coefficient array (not Polynom object due to operator[] template issues)
-			Vector<Complex> workCoeffs(degree + 1);
-			for (int i = 0; i <= degree; i++)
-				workCoeffs[i] = std::complex<Real>(normalized[i], 0.0);
+			std::vector<Complex> scaledRoots;
+			std::vector<Complex> work(scaled.coefficients.begin(), scaled.coefficients.end());
+			const Real eps = std::numeric_limits<Real>::epsilon();
 
 			// Find roots one by one with deflation
 			for (int currentDegree = degree; currentDegree >= 1; currentDegree--) {
-				// Initial guess
-				Complex x = std::complex<Real>(0.5, 0.5);
-
-				// Laguerre iteration
+				// Starting from 0 favors the smallest remaining root, for which the deflation is stable
+				Complex x(0);
 				bool converged = false;
-				for (int iter = 0; iter < maxIter; iter++) {
-					// Evaluate polynomial and derivatives using Horner's method
-					Complex p = workCoeffs[currentDegree];
-					Complex dp = std::complex<Real>(0.0);
-					Complex d2p = std::complex<Real>(0.0);
-
+				for (int iter = 1; iter <= maxIter; iter++) {
+					// Evaluate polynomial, derivatives and the size of the terms using Horner's method
+					Complex p = work[currentDegree];
+					Complex dp(0), halfD2p(0);
+					const Real magnitude = std::abs(x);
+					Real terms = std::abs(p);
 					for (int j = currentDegree - 1; j >= 0; j--) {
-						d2p = d2p * x + dp;
+						halfD2p = halfD2p * x + dp;
 						dp = dp * x + p;
-						p = p * x + workCoeffs[j];
+						p = p * x + work[j];
+						terms = terms * magnitude + std::abs(work[j]);
 					}
-					d2p *= Real(2.0);
 
-					if (std::abs(p) < tol) {
+					if (std::abs(p) <= eps * terms) {
 						converged = true;
 						break;
 					}
 
 					// Laguerre's formula
-					Real n = Real(currentDegree);
-					Complex G = dp / p;
-					Complex H = G * G - d2p / p;
-					Complex sq = std::sqrt((n - Real(1.0)) * (n * H - G * G));
+					const Real n = Real(currentDegree);
+					const Complex G = dp / p;
+					const Complex H = G * G - Real(2.0) * halfD2p / p;
+					const Complex sq = std::sqrt((n - Real(1.0)) * (n * H - G * G));
+					const Complex denom1 = G + sq;
+					const Complex denom2 = G - sq;
+					const Complex denom = (std::abs(denom1) > std::abs(denom2)) ? denom1 : denom2;
 
-					Complex denom1 = G + sq;
-					Complex denom2 = G - sq;
-					Complex denom = (std::abs(denom1) > std::abs(denom2)) ? denom1 : denom2;
-
-					Complex dx = n / denom;
+					// G and H are both zero for y^n + c at y = 0, and rare limit cycles exist:
+					// leave such points (Numerical Recipes, laguer)
+					Complex dx = denom != Complex(0) ? n / denom : std::polar(Real(1.0) + magnitude, Real(iter));
+					if (iter % 10 == 0)
+						dx *= Real(0.62);
 					x -= dx;
 
-					if (std::abs(dx) < tol) {
+					if (std::abs(dx) <= tol * std::abs(x)) {
 						converged = true;
 						break;
 					}
 				}
 
-				if (!converged)
+				if (!converged || !std::isfinite(std::abs(x)))
 					throw RootFindingError("Laguerre's method failed to converge");
-
-				// Polish with Newton iterations
-				for (int polish = 0; polish < 3; polish++) {
-					Complex p = workCoeffs[currentDegree];
-					Complex dp = std::complex<Real>(0.0);
-
-					for (int j = currentDegree - 1; j >= 0; j--) {
-						dp = dp * x + p;
-						p = p * x + workCoeffs[j];
-					}
-
-					if (std::abs(dp) > tol)
-						x -= p / dp;
-				}
-
-				PolynomialRootDetail::RequireFiniteRoots({x});
-				roots.push_back(x);
+				scaledRoots.push_back(x);
 
 				// Deflate polynomial
-				if (currentDegree > 1) {
-					Complex b = workCoeffs[currentDegree];
-					for (int j = currentDegree - 1; j >= 0; j--) {
-						Complex temp = workCoeffs[j];
-						workCoeffs[j] = b;
-						b = temp + x * b;
-					}
+				Complex b = work[currentDegree];
+				for (int j = currentDegree - 1; j >= 0; j--) {
+					const Complex temp = work[j];
+					work[j] = b;
+					b = temp + x * b;
 				}
 			}
 
+			PolynomialRootDetail::AppendRoots(scaled, scaledRoots, roots);
 			return roots;
 		}
 
@@ -517,17 +643,16 @@ namespace MML {
 		static Vector<Complex> EigenvalueRoots(const PolynomReal& poly, int maxIter) {
 			if (maxIter <= 0)
 				throw ArgumentError("EigenvalueRoots: iteration budget must be positive");
-			const auto normalized = PolynomialRootDetail::NormalizePolynomial(poly).first;
+			const auto scaled = PolynomialRootDetail::ScaleRoots(poly);
+			const auto& normalized = scaled.coefficients;
+			const int degree = static_cast<int>(normalized.size()) - 1;
 			Vector<Complex> roots;
-			int degree = poly.degree();
+			std::vector<Complex> scaledRoots;
 
-			if (degree <= 0)
-				return roots;
-
-			if (degree == 1) {
-				const Complex root{-normalized[0] / normalized[1], 0.0};
-				PolynomialRootDetail::RequireFiniteRoots({root});
-				roots.push_back(root);
+			if (degree <= 1) {
+				if (degree == 1)
+					scaledRoots.push_back(Complex(-normalized[0] / normalized[1]));
+				PolynomialRootDetail::AppendRoots(scaled, scaledRoots, roots);
 				return roots;
 			}
 
@@ -562,12 +687,9 @@ namespace MML {
 				throw RootFindingError("Companion eigenvalue solver failed: " + eigenResult.error_message);
 
 			// Extract eigenvalues as roots
-			for (const auto& eval : eigenResult.eigenvalues) {
-				const Complex root{eval.real, eval.imag};
-				PolynomialRootDetail::RequireFiniteRoots({root});
-				roots.push_back(root);
-			}
-
+			for (const auto& eval : eigenResult.eigenvalues)
+				scaledRoots.push_back(Complex(eval.real, eval.imag));
+			PolynomialRootDetail::AppendRoots(scaled, scaledRoots, roots);
 			return roots;
 		}
 
@@ -589,17 +711,16 @@ namespace MML {
 														 Real tol = Precision::PolynomialRootTolerance, int maxIter = 100) {
 			if (!std::isfinite(tol) || tol <= 0 || maxIter <= 0)
 				throw ArgumentError("BairstowRoots: tolerance and iteration budget must be positive");
-			const auto normalized = PolynomialRootDetail::NormalizePolynomial(poly).first;
+			const auto scaled = PolynomialRootDetail::ScaleRoots(poly);
+			const int degree = static_cast<int>(scaled.coefficients.size()) - 1;
 			Vector<Complex> roots;
-			int n = poly.degree();
-
-			if (n <= 0)
-				return roots;
+			std::vector<Complex> scaledRoots;
+			int n = degree;
 
 			// Work with coefficient array a[0..n] where poly = a[0] + a[1]x + ... + a[n]x^n
 			Vector<Real> a(n + 1);
 			for (int i = 0; i <= n; i++)
-				a[i] = normalized[i];
+				a[i] = scaled.coefficients[i];
 
 			while (n >= 2) {
 				// Initial guess for quadratic factor x² + u*x + v
@@ -608,9 +729,10 @@ namespace MML {
 				Real v = 1.0;
 
 				// Use initial roots if provided
-				if (initialRoots.size() >= 2 && n == poly.degree()) {
-					Complex r1 = initialRoots[roots.size()];
-					Complex r2 = (roots.size() + 1 < initialRoots.size()) ? initialRoots[roots.size() + 1] : std::conj(r1);
+				if (initialRoots.size() >= 2 && n == degree) {
+					const Real unit = std::scalbn(Real(1), -scaled.exponent);
+					const Complex r1 = initialRoots[0] * unit;
+					const Complex r2 = initialRoots[1] * unit;
 					u = -(r1 + r2).real();
 					v = (r1 * r2).real();
 				}
@@ -685,8 +807,8 @@ namespace MML {
 				// x = (-u ± sqrt(u² - 4v)) / 2
 				Complex first, second;
 				SolveQuadratic(Real(1), u, v, first, second);
-				roots.push_back(first);
-				roots.push_back(second);
+				scaledRoots.push_back(first);
+				scaledRoots.push_back(second);
 
 				// Deflate: new polynomial is Q(x) with coefficients b[0], b[1], ..., b[n-2]
 				if (n > 2) {
@@ -702,11 +824,10 @@ namespace MML {
 			if (n == 1) {
 				if (a[1] == 0)
 					throw RootFindingError("Bairstow deflation lost the linear leading coefficient");
-				const Complex root{-a[0] / a[1], 0.0};
-				PolynomialRootDetail::RequireFiniteRoots({root});
-				roots.push_back(root);
+				scaledRoots.push_back(Complex(-a[0] / a[1]));
 			}
 
+			PolynomialRootDetail::AppendRoots(scaled, scaledRoots, roots);
 			return roots;
 		} // BairstowRoots
 
@@ -768,8 +889,8 @@ namespace MML {
 			std::vector<int> multiplicities(initialRoots.size(), 1);
 			for (int rootIndex = 0; rootIndex < initialRoots.size(); ++rootIndex) {
 				for (int otherIndex = rootIndex + 1; otherIndex < initialRoots.size(); ++otherIndex) {
-					const Real scale = std::max({Real(1.0), std::abs(initialRoots[rootIndex]),
-						std::abs(initialRoots[otherIndex])});
+					const Real scale = std::max(std::abs(initialRoots[rootIndex]),
+						std::abs(initialRoots[otherIndex]));
 					if (std::abs(initialRoots[rootIndex] - initialRoots[otherIndex])
 						<= baseMultiplicityTolerance * scale) {
 						++multiplicities[rootIndex];

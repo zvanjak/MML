@@ -139,7 +139,7 @@ Expensive results are lazy. A cache key includes every argument that changes the
 Approximate structure predicates accept `MatrixComparisonTolerance<Magnitude>{absolute, relative}`. With
 
 $$
-s = \max(1, \max_{i,j}|a_{ij}|),
+s = \max_{i,j}|a_{ij}|,
 $$
 
 a difference $d$ is treated as zero when
@@ -147,6 +147,8 @@ a difference $d$ is treated as zero when
 $$
 |d| \le absolute + relative\,s.
 $$
+
+By default the structure predicates (symmetric, Hermitian, skew, triangular, Hessenberg, diagonal) use $absolute = 0$, so their answer does not depend on the unit of the matrix: $10^{-11}$ times a rotation is not symmetric. The predicates that compare with zero or with the identity (`IsZero`, orthogonal, unitary, nilpotent, unipotent and others) keep an absolute tolerance and use $s = \max(1, \max_{i,j}|a_{ij}|)$.
 
 Symmetry applies this rule to $a_{ij}-a_{ji}$, Hermitian symmetry to $a_{ij}-\overline{a_{ji}}$, skew predicates to the corresponding sum, and triangular or diagonal predicates to entries required to be zero.
 

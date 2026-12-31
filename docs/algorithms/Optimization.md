@@ -6,8 +6,7 @@
 attempts. `iterations` and `iterations_used` record algorithm iterations, not
 surrogate evaluation totals. Nelder-Mead counts initial simplex vertices,
 reflection, expansion, contraction and every shrink sample at the callback
-boundary. An initially converged two-dimensional simplex can therefore take
-zero iterations but three objective calls.
+boundary, including the restart that confirms a minimum.
 
 The following example is compiled and checked by
 `Docs_Demo_CallbackAccounting` in
@@ -16,14 +15,13 @@ Run `MML_DocsApp --callback-accounting`.
 
 ```cpp
 int objectiveCalls = 0;
-ScalarFunctionFromStdFunc<2> objective([&](const VectorN<Real, 2>&) {
+ScalarFunctionFromStdFunc<2> objective([&](const VectorN<Real, 2>& x) {
     ++objectiveCalls;
-    return Real(1);
+    return 1 + x[0] * x[0] + 2 * x[1] * x[1];
 });
 Optimization::NelderMead optimizer;
-const auto minimum = optimizer.Minimize(objective, VectorN<Real, 2>{0, 0});
-if (minimum.function_evaluations != objectiveCalls || objectiveCalls != 3
-    || minimum.iterations != 0)
+const auto minimum = optimizer.Minimize(objective, VectorN<Real, 2>{1, 1});
+if (minimum.function_evaluations != objectiveCalls || !minimum.converged)
     throw std::runtime_error("Nelder-Mead callback accounting failed");
 ```
 
@@ -33,7 +31,7 @@ Callback exceptions propagate unchanged. After a failure,
 that perform zero objective calls. The counter is also current while the
 objective callback executes.
 
-The existing Nelder-Mead budget behavior is unchanged: `maxIter` is an
+`maxIter` is an
 evaluation threshold checked **between simplex iterations**, and also caps
 iterations. Initialization always evaluates the whole simplex; an iteration
 already started completes its reflection/expansion/contraction/shrink batch.
@@ -131,9 +129,7 @@ if (powell.function_evaluations != objectiveCalls || optimizer.getNumFuncEvals()
 `Powell::getNumFuncEvals()` is current inside the objective callback and includes
 a throwing invocation. It resets before each public `Minimize` attempt, including
 validation failures that perform no callbacks. Exceptions propagate unchanged.
-Box-constrained Powell additionally counts the final projected-objective check.
-The demo also checks partial counts after a propagated failure and the bounded
-wrapper's final check.
+The demo also checks partial counts after a propagated failure and within bounds.
 
 ## Powell custom direction matrices
 
@@ -164,8 +160,25 @@ if (!rejected || objectiveCalls != 0 || optimizer.getNumFuncEvals() != 0 || wron
     throw std::runtime_error("Powell direction-shape preflight failed");
 ```
 
-These accounting repairs do not change numerical results, convergence tests,
-exception policies or iteration/batch-budget behavior.
+## When a minimum counts as found
+
+Function values that stop changing do not prove a minimum: a simplex can lie
+symmetrically around it, a line search can fail, and a short step changes the
+function little anywhere. Therefore:
+
+- **Nelder-Mead** needs function values that agree within `ftol` and corners that
+  agree within `sqrt(ftol)`, relative to the larger of 1 and the coordinate. Then
+  it starts again around that point with the original simplex, until that brings
+  no improvement.
+- **Powell** makes one more pass along the coordinate axes, since its own
+  directions can become nearly parallel.
+- **Conjugate gradient, BFGS and L-BFGS** accept an almost unchanged function only
+  if the gradient is small too. If the function does not decrease along the
+  search direction, they try the negative gradient; if that fails as well, the
+  result is `AlgorithmStatus::Stalled`, usually because of a wrong gradient or a
+  function that is not smooth.
+- **Box-constrained Powell** ends its line searches at the bounds, so it calls the
+  objective only within them.
 
 ## Bound-feasibility input contracts
 

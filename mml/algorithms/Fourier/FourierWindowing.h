@@ -248,32 +248,33 @@ namespace MML::Fourier
 			if (n == 1)
 				return Vector<Real>(1, 1.0);
 
-			// Modified Bessel function I0(x) using series expansion
-			auto bessel_i0 = [](Real x) -> Real {
+			// exp(-x) * I0(x), which does not overflow for large x as I0 itself does
+			auto scaled_bessel_i0 = [](Real x) -> Real {
 				Real sum = 1.0;
 				Real term = 1.0;
-				Real x_half = x / MML::Real(2.0);
-
-				for (int k = 1; k <= 50; k++) // Sufficient for typical accuracy
-				{
-					term *= (x_half / k);
-					term *= (x_half / k);
-					sum += term;
-
-					if (IsNegligibleRelativeTo(term, sum, Precision::ZeroTolerance)) // Convergence check
-						break;
+				if (x < static_cast<MML::Real>(30.0)) { // tol-ok: switch between the two series
+					for (int k = 1; term > Precision::Eps * sum; k++) {
+						term *= (x / (2 * k)) * (x / (2 * k));
+						sum += term;
+					}
+					return sum * std::exp(-x);
 				}
-
-				return sum;
+				// Asymptotic series (Abramowitz & Stegun 9.7.1). From x = 30 on, its terms fall below
+				// the precision of Real before they start to grow.
+				for (int k = 1; term > Precision::Eps * sum; k++) {
+					term *= MML::Real(2 * k - 1) * MML::Real(2 * k - 1) / (8 * x * k);
+					sum += term;
+				}
+				return sum / std::sqrt(MML::Real(2.0) * Constants::PI * x);
 			};
 
-			Real i0_beta = bessel_i0(beta);
+			const Real i0_beta = scaled_bessel_i0(beta);
 			Vector<Real> window(n);
 
 			for (int i = 0; i < n; i++) {
 				Real x = MML::Real(2.0) * i / (n - 1) - MML::Real(1.0); // Normalize to [-1, 1]
-				Real arg = beta * std::sqrt(MML::Real(1.0) - x * x);
-				window[i] = bessel_i0(arg) / i0_beta;
+				Real arg = beta * std::sqrt((MML::Real(1.0) - x) * (MML::Real(1.0) + x));
+				window[i] = scaled_bessel_i0(arg) / i0_beta * std::exp(arg - beta);
 			}
 
 			return window;
