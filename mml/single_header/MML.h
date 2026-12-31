@@ -90708,7 +90708,9 @@ namespace MML::CsvUtils
 			if (lineNumber == 1 && line.compare(0, 3, "\xEF\xBB\xBF") == 0)
 				line.erase(0, 3);
 			if (state != State::Quoted) {
-				if (line.find_first_not_of(" \t\r") == std::string::npos)
+				// After the first record of a tab-separated file, a line of tabs is a record of empty fields, not a blank line.
+				if (line.find_first_not_of(" \t\r") == std::string::npos &&
+				    (records.empty() || line.find(delimiter) == std::string::npos))
 					continue;
 				recordLine = lineNumber;
 			}
@@ -93283,8 +93285,11 @@ namespace Persistence
 	IOResult LoadBinary(std::istream& in, Vector<Type>& vec, const LoadOptions& options = {}) {
 		static_assert(Detail::BinaryScalarTypeFor<Type>() != BinaryScalarType::Unknown,
 		              "Vector binary persistence supports float, double, long double, complex<float>, and complex<double>");
-		return Detail::LoadVectorBinary<Type>(in, [&](int count) { vec.resize(count); },
-		                                      [&](int index, Type value) { vec[index] = value; }, options);
+		Vector<Type> loaded;
+		const auto result = Detail::LoadVectorBinary<Type>(in, [&](int count) { loaded.resize(count); },
+		                                                   [&](int index, Type value) { loaded[index] = value; }, options);
+		if (result.success) vec = std::move(loaded);
+		return result;
 	}
 
 	template<class Type>
@@ -93300,8 +93305,11 @@ namespace Persistence
 		static_assert(std::is_same_v<Type, float> || std::is_same_v<Type, double>,
 		              "Complex Vector binary persistence currently supports float and double components");
 		using ComplexType = std::complex<Type>;
-		return Detail::LoadVectorBinary<ComplexType>(in, [&](int count) { vec.resize(static_cast<std::size_t>(count)); },
-		                                             [&](int index, ComplexType value) { vec[static_cast<std::size_t>(index)] = value; }, options);
+		std::vector<ComplexType> loaded;
+		const auto result = Detail::LoadVectorBinary<ComplexType>(in, [&](int count) { loaded.resize(static_cast<std::size_t>(count)); },
+		                                                          [&](int index, ComplexType value) { loaded[static_cast<std::size_t>(index)] = value; }, options);
+		if (result.success) vec = std::move(loaded);
+		return result;
 	}
 
 	template<class VectorType>
@@ -94459,7 +94467,9 @@ namespace Persistence
 			data.label = std::move(label);
 			data.source = "sampled from IRealFunction";
 			for (int i = 0; i < grid.num_points; ++i) {
-				const Real x = grid.x_min + i * step;
+				// The last node is x_max itself: rounding could put it outside of the domain of the function.
+				const Real x = i == 0 ? grid.x_min : i == grid.num_points - 1 ? grid.x_max
+					: std::lerp(grid.x_min, grid.x_max, Real(i) / Real(grid.num_points - 1));
 				if (!JsonNumberIsWritable(x))
 					return SerializeFailure(IOError::UNSUPPORTED_SCALAR, "SampleGrid nodes exceed the finite JSON number range");
 				if (i > 0 && x <= data.nodes[i - 1])
@@ -94828,7 +94838,7 @@ namespace Persistence
 			TextIO::ScopedTextFormat guard(in);
 			int rows = 0, cols = 0;
 			in >> rows >> cols;
-			if (in.fail() || rows <= 0 || cols <= 0)
+			if (in.fail() || rows < 0 || cols < 0)
 				return SerializeFailure(IOError::INVALID_FORMAT, "Invalid matrix dimensions");
 			const auto count = static_cast<std::uint64_t>(rows) * static_cast<std::uint64_t>(cols);
 			if (count > maxBytes / sizeof(Type))
@@ -98678,6 +98688,33 @@ namespace MML {
 					[](char c) { return c >= '0' && c <= '9'; });
 			}
 
+			/// Decimal number with an optional sign, fraction and exponent. Long tokens are safe here;
+			/// std::regex would recurse once for every character and overflow the stack.
+			inline bool IsRealToken(const std::string& text) {
+				size_t pos = 0;
+				const auto skipSign = [&] {
+					if (pos < text.size() && (text[pos] == '+' || text[pos] == '-')) ++pos;
+				};
+				const auto skipDigits = [&] {
+					const size_t start = pos;
+					while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') ++pos;
+					return pos - start;
+				};
+				skipSign();
+				size_t digits = skipDigits();
+				if (pos < text.size() && text[pos] == '.') {
+					++pos;
+					digits += skipDigits();
+				}
+				if (digits == 0) return false;
+				if (pos < text.size() && (text[pos] == 'e' || text[pos] == 'E')) {
+					++pos;
+					skipSign();
+					if (skipDigits() == 0) return false;
+				}
+				return pos == text.size();
+			}
+
 			inline std::string NormalizeIntegerToken(const std::string& text) {
 				const size_t first = text[0] == '+' || text[0] == '-' ? 1 : 0;
 				const size_t significant = text.find_first_not_of('0', first);
@@ -98720,7 +98757,6 @@ namespace MML {
 			bool requiresReal = false;
 
 			// Patterns
-			std::regex realPattern(R"(^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$)");
 			std::regex datePattern(R"(^\d{4}[-/]\d{1,2}[-/]\d{1,2}$)");
 			std::regex timePattern(R"(^\d{1,2}:\d{2}(:\d{2})?(\.\d+)?$)");
 			std::regex dateTimePattern(R"(^\d{4}[-/]\d{1,2}[-/]\d{1,2}[T ]\d{1,2}:\d{2}(:\d{2})?$)");
@@ -98744,7 +98780,7 @@ namespace MML {
 						requiresReal = true;
 					continue;
 				}
-				if (std::regex_match(trimmed, realPattern)) {
+				if (Detail::IsRealToken(trimmed)) {
 					++realCount;
 					continue;
 				}
@@ -98758,7 +98794,10 @@ namespace MML {
 					continue;
 				}
 
-				// Check date/time patterns
+				// Check date/time patterns; a longer text is neither (and could overflow the stack in std::regex)
+				constexpr size_t maxDateTimeLength = 64;
+				if (trimmed.size() > maxDateTimeLength)
+					continue;
 				if (std::regex_match(trimmed, dateTimePattern)) {
 					++dateTimeCount;
 					continue;

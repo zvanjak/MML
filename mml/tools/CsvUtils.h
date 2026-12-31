@@ -131,7 +131,9 @@ namespace MML::CsvUtils
 			if (lineNumber == 1 && line.compare(0, 3, "\xEF\xBB\xBF") == 0)
 				line.erase(0, 3);
 			if (state != State::Quoted) {
-				if (line.find_first_not_of(" \t\r") == std::string::npos)
+				// After the first record of a tab-separated file, a line of tabs is a record of empty fields, not a blank line.
+				if (line.find_first_not_of(" \t\r") == std::string::npos &&
+				    (records.empty() || line.find(delimiter) == std::string::npos))
 					continue;
 				recordLine = lineNumber;
 			}

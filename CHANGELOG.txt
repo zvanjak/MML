@@ -214,6 +214,12 @@ CORRECTNESS FIXES
       keeps all digits, so FilterRows compares exact numbers
     - TSV export quotes tabs and line breaks, and Markdown export writes line breaks
       as <br>
+    - TSV import keeps rows whose fields are all empty; they were dropped, so later rows
+      moved up. Very long numbers no longer crash the import (wewi.42)
+    - SaveSampledFunction ends exactly at x_max; rounding could put the last point outside
+      of the range of the function (wewi.42)
+    - An empty matrix saved as text can be loaded, and a failed LoadBinary leaves the
+      vector unchanged (wewi.42)
   Surfaces and elliptic integrals (wewi.37)
     - Tangents, normals and curvatures of surfaces find their own step, so the parameters
       can have any unit. On a torus with parameters in units of 1e-6 the Gaussian

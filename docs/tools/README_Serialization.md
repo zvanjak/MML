@@ -340,7 +340,9 @@ field are not accepted as padding.
 Embedded LF and CRLF bytes are preserved, including blank lines inside quoted
 fields. File loaders use binary input for the same results as string loaders.
 An initial UTF-8 BOM is accepted, blank physical lines outside quoted fields are
-skipped, and trailing empty fields are retained. Existing value trimming and
+skipped, and trailing empty fields are retained. After the first
+record, a line that contains the delimiter, such as a line of tabs in a TSV file,
+is a record of empty fields and is kept. Existing value trimming and
 missing-marker rules still apply after CSV decoding, even to quoted values.
 
 ```cpp

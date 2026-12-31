@@ -13,6 +13,7 @@
 
 #include <mml/base/InterpolatedFunctions/InterpolatedRealFunctionLinear.h>
 #include <algorithm>
+#include <cmath>
 #include <mml/base/InterpolatedFunctions/InterpolatedRealFunctionPolynomial.h>
 #include <mml/base/InterpolatedFunctions/InterpolatedFunctionSpline.h>
 #include <mml/base/Vector/Vector.h>
@@ -140,7 +141,9 @@ namespace Persistence
 			data.label = std::move(label);
 			data.source = "sampled from IRealFunction";
 			for (int i = 0; i < grid.num_points; ++i) {
-				const Real x = grid.x_min + i * step;
+				// The last node is x_max itself: rounding could put it outside of the domain of the function.
+				const Real x = i == 0 ? grid.x_min : i == grid.num_points - 1 ? grid.x_max
+					: std::lerp(grid.x_min, grid.x_max, Real(i) / Real(grid.num_points - 1));
 				if (!JsonNumberIsWritable(x))
 					return SerializeFailure(IOError::UNSUPPORTED_SCALAR, "SampleGrid nodes exceed the finite JSON number range");
 				if (i > 0 && x <= data.nodes[i - 1])
