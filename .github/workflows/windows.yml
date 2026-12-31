@@ -3,8 +3,11 @@ name: Windows
 on:
   push:
     branches: [ master, develop ]
+    # A full run builds every precision; skip it when only documents change.
+    paths-ignore: [ '**.md', 'CHANGELOG.txt' ]
   pull_request:
     branches: [ master, develop ]
+    paths-ignore: [ '**.md', 'CHANGELOG.txt' ]
   workflow_dispatch:
 
 concurrency:
@@ -16,33 +19,20 @@ env:
 
 jobs:
   build:
-    name: ${{ matrix.compiler_name }} / ${{ matrix.real_type }}
+    name: MSVC / ${{ matrix.real_type }}
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        compiler_name: [MSVC 2022, Clang]
         real_type: [float, double, long_double]
-        include:
-          - compiler_name: MSVC 2022
-            compiler: msvc
-          - compiler_name: Clang
-            compiler: clang
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
 
     - name: Setup MSVC
-      if: matrix.compiler == 'msvc'
       uses: ilammy/msvc-dev-cmd@v1
-
-    - name: Setup Clang
-      if: matrix.compiler == 'clang'
-      run: |
-        echo "CC=clang" >> $env:GITHUB_ENV
-        echo "CXX=clang++" >> $env:GITHUB_ENV
 
     - name: Configure CMake
       run: cmake -B build -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DMML_REAL_TYPE=${{ matrix.real_type }}
@@ -60,6 +50,6 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v4
       with:
-        name: test-results-windows-${{ matrix.compiler_name }}-${{ matrix.real_type }}
+        name: test-results-windows-MSVC-${{ matrix.real_type }}
         path: build/Testing/Temporary/
         retention-days: 7

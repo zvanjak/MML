@@ -655,15 +655,17 @@ namespace MML::Tests::SingleHeader
         Vector<Real> b{ static_cast<MML::Real>(1.0), static_cast<MML::Real>(2.0), static_cast<MML::Real>(1.0) };
         Vector<Real> x(3, static_cast<MML::Real>(0.0));
 
+        // 1e-12 is out of reach for float; allow a few units of rounding there.
+        const Real tolerance = std::max(static_cast<MML::Real>(1e-12), 10 * std::numeric_limits<Real>::epsilon());
         SparseSolvers::SolverConfig<Real> config;
-        config.setTolerance(static_cast<MML::Real>(1e-12)).setMaxIterations(50);
+        config.setTolerance(tolerance).setMaxIterations(50);
 
         auto result = SparseSolvers::solveCG(A, b, x, config);
 
         REQUIRE(result.converged);
-        REQUIRE(x[0] == Catch::Approx(static_cast<MML::Real>(2.0)).epsilon(1e-12));
-        REQUIRE(x[1] == Catch::Approx(static_cast<MML::Real>(3.0)).epsilon(1e-12));
-        REQUIRE(x[2] == Catch::Approx(static_cast<MML::Real>(2.0)).epsilon(1e-12));
+        REQUIRE(x[0] == Catch::Approx(static_cast<MML::Real>(2.0)).epsilon(tolerance));
+        REQUIRE(x[1] == Catch::Approx(static_cast<MML::Real>(3.0)).epsilon(tolerance));
+        REQUIRE(x[2] == Catch::Approx(static_cast<MML::Real>(2.0)).epsilon(tolerance));
     }
 
     TEST_CASE("SingleHeader_AutomaticDifferentiation", "[single_header][AutomaticDifferentiation]")

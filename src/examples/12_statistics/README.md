@@ -86,12 +86,11 @@ cmake --build build --config Release --target Example12_Statistics --parallel
 An optional first argument supplies a different CSV path with the same schema:
 
 ```powershell
-& .\build\src\examples\Release\Example12_Statistics.exe 'D:\Projects\MinimalMathLibrary\data\StatistikaTurizam.csv'
+& .\build\src\examples\Release\Example12_Statistics.exe 'data\StatistikaTurizam.csv'
 ```
 
 Expected 2025 totals: **20,698,963 arrivals** and **94,820,989 overnight stays**.
-The default path is `D:\Projects\MinimalMathLibrary\data\StatistikaTurizam.csv`;
-pass a path explicitly when using a different checkout.
+The default path is `data/StatistikaTurizam.csv` in the checkout the example was built from.
 Missing files, schema mismatches, reordered months, incomplete historical years,
 inconsistent segment counts, and invalid counts produce an error message and a
 nonzero exit code.

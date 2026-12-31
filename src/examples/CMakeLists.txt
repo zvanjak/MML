@@ -57,6 +57,8 @@ add_executable(Example12_Statistics
     12_statistics/TourismData.cpp
 )
 target_link_libraries(Example12_Statistics PRIVATE minimalmathlib::minimalmathlib)
+target_compile_definitions(Example12_Statistics PRIVATE
+    MML_EXAMPLE12_DEFAULT_CSV="${CMAKE_SOURCE_DIR}/data/StatistikaTurizam.csv")
 if(MSVC)
     target_compile_options(Example12_Statistics PRIVATE /utf-8)
 endif()

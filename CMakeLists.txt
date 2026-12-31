@@ -125,8 +125,13 @@ if(_MML_TESTS_ENABLED)
 endif()
 
 # Integration Tests (optional - long-running validation tests)
+# The public MML repository does not ship integration_tests/.
 if(_MML_INTEGRATION_TESTS_ENABLED)
-    add_subdirectory(integration_tests)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/integration_tests/CMakeLists.txt")
+        add_subdirectory(integration_tests)
+    else()
+        message(STATUS "BUILD_INTEGRATION_TESTS ignored: integration_tests/ is not part of this checkout")
+    endif()
 endif()
 
 # Aggregate target to build all example-like executables at once

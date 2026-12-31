@@ -48,6 +48,7 @@
 #include <optional>
 #include <regex>
 #include <cstdint>
+#include <charconv>
 #include <cctype>
 #include <cerrno>
 #include <climits>

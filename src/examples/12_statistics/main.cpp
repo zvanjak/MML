@@ -302,7 +302,7 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    const std::string filename = argc == 2 ? argv[1] : "D:\\Projects\\MinimalMathLibrary\\data\\StatistikaTurizam.csv";
+    const std::string filename = argc == 2 ? argv[1] : MML_EXAMPLE12_DEFAULT_CSV;
 
     try {
         Data::CSVLoadOptions options;

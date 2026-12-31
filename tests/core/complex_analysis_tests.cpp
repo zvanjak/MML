@@ -965,9 +965,9 @@ namespace MML::Tests::Core::ComplexAnalysisTests
 			CHECK(std::abs(std::abs(muller.root / unit) - std::sqrt(Real(2))) < 4 * residual);
 		}
 		// Starting points 0.5 apart are one and the same number here.
-		const Real far = 1 / (Precision::Eps * Precision::Eps);
-		ComplexFunctionFromStdFunc linear([=](Complex z) { return z / far - Real(2); });
-		CHECK(RootFinding::FindRootMuller(linear, Complex(far, 0), residual).converged);
+		const Real distant = 1 / (Precision::Eps * Precision::Eps);
+		ComplexFunctionFromStdFunc linear([=](Complex z) { return z / distant - Real(2); });
+		CHECK(RootFinding::FindRootMuller(linear, Complex(distant, 0), residual).converged);
 	}
 
 	TEST_CASE("ComplexStep2 returns the second derivative with its default step", "[complex][derivation][units]")
