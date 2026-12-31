@@ -254,6 +254,18 @@ CORRECTNESS FIXES
     - Sobol and Halton points stay below 1 with Real = float; from about 17 million points
       on, some coordinates were exactly 1
     - HaltonSequence::Reset rejects a negative index; it returned the origin repeatedly
+  Metric tensors and field analyzers (wewi.41)
+    - Curvature of metrics without an analytical connection uses the second derivatives of
+      the metric. In SI units, a Riemann component of the Earth's field was off by a factor
+      of 2. It is also about twice as fast
+    - The class of a Lorentzian interval does not depend on the unit: 1e-9 of pure time was
+      null, and a light ray over 3e8 m was spacelike. The tolerance is relative now
+    - DivergenceViaDet works for every radius; it reported a degenerate metric at r = 1e8
+    - MetricTensorSphericalContravar works for r below 1e-6 and closer to the poles
+    - CirculationAroundCircle uses points of the circle instead of a polygon, which was off
+      by 0.07% with the default 100 points
+    - Documentation: the last index of the Christoffel symbols of the first kind is the
+      lowered one
 
 PERFORMANCE
 --------------------------------------------------------------------------------

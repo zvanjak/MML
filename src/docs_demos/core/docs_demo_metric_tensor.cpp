@@ -337,16 +337,16 @@ void Docs_Demo_ChristoffelFirstKind()
     std::cout << "\nPosition: r=" << pos[0] << ", θ=π/4, φ=π/3" << std::endl;
     std::cout << "\nFirst kind Christoffel symbols Γ_ijk:" << std::endl;
     
-    // Γ_rθθ = g_rr * Γʳ_θθ = 1 * (-r) = -r
-    Real Gamma_r_theta_theta_1st = metric.GetChristoffelSymbolFirstKind(0, 1, 1, pos);
-    std::cout << "  Γ_rθθ = " << Gamma_r_theta_theta_1st << " (expected: -r = -5)" << std::endl;
+    // The last index is the lowered one: Γ_θθr = g_rr * Γʳ_θθ = 1 * (-r) = -r
+    Real Gamma_theta_theta_r_1st = metric.GetChristoffelSymbolFirstKind(1, 1, 0, pos);
+    std::cout << "  Γ_θθr = " << Gamma_theta_theta_r_1st << " (expected: -r = -5)" << std::endl;
     
     // Second kind for comparison
     Real Gamma_r_theta_theta_2nd = metric.GetChristoffelSymbolSecondKind(0, 1, 1, pos);
     std::cout << "  Γʳ_θθ = " << Gamma_r_theta_theta_2nd << " (second kind)" << std::endl;
     
-    // Relation: Γ_ijk = g_il * Γˡ_jk
-    std::cout << "\nRelation: Γ_rθθ = g_rr * Γʳ_θθ = 1 * " << Gamma_r_theta_theta_2nd 
+    // Relation: Γ_ijk = g_kl * Γˡ_ij
+    std::cout << "\nRelation: Γ_θθr = g_rr * Γʳ_θθ = 1 * " << Gamma_r_theta_theta_2nd 
               << " = " << Gamma_r_theta_theta_2nd << std::endl;
 }
 

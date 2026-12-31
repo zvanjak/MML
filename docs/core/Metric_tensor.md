@@ -73,7 +73,8 @@ can produce a rank-deficient Gram matrix; sampling it is allowed, inversion is
 not. This adapter borrows an lvalue transformation that must outlive it; temporary
 transformations are rejected at compile time.
 
-Lorentzian interval classification rejects nonfinite coordinates/displacements
+Lorentzian interval classification does not depend on the unit of length: an interval
+is null if |ds²| is at most `tolerance` times the sum of |g_ij dx^i dx^j|. It rejects nonfinite coordinates/displacements
 and nonfinite or negative tolerances. Nonrepresentable interval arithmetic fails
 explicitly instead of falling through to a spacelike classification.
 
@@ -90,7 +91,7 @@ Build `MML_DocsApp` in Release and run `--metric-field-contracts`.
 | Get Contravariant Metric | `GetContravariantMetric(pos)` | g^ij components |
 | Christoffel Symbols (1st) | `GetChristoffelSymbolFirstKind(i,j,k,pos)` | Γᵢⱼₖ |
 | Christoffel Symbols (2nd) | `GetChristoffelSymbolSecondKind(i,j,k,pos)` | Γⁱⱼₖ |
-| Numerical Christoffel Reference | `GetChristoffelSymbolSecondKindNumerical(i,j,k,pos)` | Fourth-order metric differentiation, bypassing analytical overrides |
+| Numerical Christoffel Reference | `GetChristoffelSymbolSecondKindNumerical(i,j,k,pos)` | Numerical metric differentiation, bypassing analytical overrides |
 | Riemann Component | `GetRiemannCurvatureTensor(rho,sigma,mu,nu,pos)` | R^rho_sigma_mu_nu |
 | Riemann Tensor | `GetRiemannCurvatureTensor(pos)` | Tensor4<N> with 1 up, 3 down |
 | Ricci Component | `GetRicciTensor(mu,nu,pos)` | R_munu |
@@ -135,14 +136,16 @@ where eⁱ are reciprocal basis vectors (g^ik g_kj = δⁱⱼ).
 
 **First Kind** Γᵢⱼₖ:
 ```
-Γᵢⱼₖ = ½(∂gᵢₖ/∂xʲ + ∂gⱼₖ/∂xⁱ - ∂gᵢⱼ/∂xᵏ)
+Γᵢⱼₖ = gₖₘ Γᵐᵢⱼ = ½(∂gᵢₖ/∂xʲ + ∂gⱼₖ/∂xⁱ - ∂gᵢⱼ/∂xᵏ)
 ```
 
 **Second Kind** Γⁱⱼₖ:
 ```
 Γⁱⱼₖ = ½ gⁱˡ(∂gₗₖ/∂xʲ + ∂gⱼₗ/∂xᵏ - ∂gⱼₖ/∂xˡ)
-     = gⁱˡ Γₗⱼₖ
+     = gⁱˡ Γⱼₖₗ
 ```
+
+The **last** index of the first kind is the lowered one. Many books put it first.
 
 **Physical Meaning**: Γⁱⱼₖ describes how the i-th basis vector component changes when moving in the k-th direction.
 
@@ -155,8 +158,8 @@ coordinate connections. Spherical coordinates have nine nonzero coefficients
 (including lower-index symmetry), cylindrical coordinates three. These are
 coordinate-basis coefficients, not physical orthonormal-basis coefficients.
 
-User-defined metrics and transformation-derived metrics retain the fourth-order
-numerical fallback. Subclasses of built-ins also fall back numerically, since
+User-defined metrics and transformation-derived metrics retain the numerical
+fallback, whose differences find their own step. Subclasses of built-ins also fall back numerically, since
 they may override the metric components. These exact-dynamic-type checks require
 RTTI (enabled by default in supported builds). A custom metric can override the virtual
 connection explicitly; its override must describe the same covariant metric as
@@ -189,6 +192,9 @@ provide first/second metric partials for both the connection and its derivative.
 See [Automatic differentiation for geometry and fields](Automatic_differentiation.md)
 for the runnable examples and protected connection-derivative extension point.
 No flat-curvature shortcut is used.
+When the connection is numerical, its derivative comes from the second derivatives of the
+metric components and not from differences of the connection. This keeps the curvature
+right when the metric is nearly constant, such as a weak gravitational field in SI units.
 Schwarzschild is covered by a test-only custom analytical metric, not a new
 public built-in.
 
@@ -742,12 +748,12 @@ std::cout << "Γφθφ = " << Gamma_phi_theta_phi << std::endl;  // ≈ 1.0
 ### First Kind Christoffel Symbols
 
 ```cpp
-// Γᵣθθ (first kind)
-Real Gamma_r_theta_theta_1st = 
-    metric.GetChristoffelSymbolFirstKind(0, 1, 1, pos);
+// Γθθᵣ (first kind; the last index is the lowered one)
+Real Gamma_theta_theta_r_1st = 
+    metric.GetChristoffelSymbolFirstKind(1, 1, 0, pos);
 
-// Relation: Γᵢⱼₖ = gᵢₗ Γˡⱼₖ
-// Verify: Γᵣθθ = g_rr * Γʳθθ = 1 * (-r) = -r
+// Relation: Γᵢⱼₖ = gₖₗ Γˡᵢⱼ
+// Verify: Γθθᵣ = g_rr * Γʳθθ = 1 * (-r) = -r
 ```
 
 ---
@@ -1021,8 +1027,8 @@ Real sqrtDetG = sqrt(detG);
 
 **Christoffel Symbol Accuracy**:
 - Built-in analytical connections avoid finite-difference error
-- Numerical reference and fallback use `Derivation::NDer4Partial()`
-- Numerical accuracy depends on step size, metric scale, and inversion conditioning
+- Numerical reference and fallback use differences that find their own step
+- Numerical accuracy depends on the rounding errors of the metric components and on inversion conditioning
 
 **Singularities**:
 - Spherical: r=0 (origin), θ=0, π (poles)

@@ -323,6 +323,7 @@ file(GLOB CORE_TESTS
     "core/tolerance_core_tests.cpp"
     "core/metric_tensor_tests.cpp"
     "core/metric_field_contract_tests.cpp"
+    "core/metric_scale_regressions_tests.cpp"
     "core/singularity_policy_tests.cpp"
     "core/mathematical_identity_tests.cpp"
     "core/hermitian_cholesky_tests.cpp"
@@ -786,6 +787,7 @@ if(BUILD_SINGLE_HEADER_TESTS)
     target_sources(MML_SingleHeader_Tests PRIVATE core/curve_surface_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/surface_step_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/metric_field_contract_tests.cpp)
+    target_sources(MML_SingleHeader_Tests PRIVATE core/metric_scale_regressions_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/orthogonal_basis_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/lin_alg_solvers/dense_iterative_contract_tests.cpp)
     target_sources(MML_SingleHeader_Tests PRIVATE core/lin_alg_solvers/solver_scale_regressions_tests.cpp)

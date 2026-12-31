@@ -16,7 +16,9 @@
 #include <mml/core/Fields/FieldOperationsCommon.h>
 #include <mml/core/Fields/CoordinateSingularities.h>
 
+#include <algorithm>
 #include <exception>
+#include <limits>
 
 namespace MML
 {
@@ -56,6 +58,25 @@ namespace MML
 					throw DomainError(std::string(operation) + ": converted component is not finite");
 			}
 			return result;
+		}
+
+		/// A pole such as theta = pi is not exactly representable, so the volume element there is a rounding error
+		/// and not zero. It then changes at least twofold between neighboring values of a coordinate.
+		template<int N, class VolumeRatio>
+		void RequireDeterminedVolume(VolumeRatio&& volumeRatio, const VectorN<Real, N>& pos) {
+			for (int i = 0; i < N; ++i)
+				for (Real direction : {-std::numeric_limits<Real>::infinity(), std::numeric_limits<Real>::infinity()}) {
+					auto neighbor = pos;
+					neighbor[i] = std::nextafter(pos[i], direction);
+					Real ratio = 1;
+					try {
+						ratio = volumeRatio(neighbor);
+					} catch (const MMLException&) {
+						continue;	// the metric ends here
+					}
+					if (ratio >= 2 || ratio <= Real(0.5))
+						throw DomainError("DivergenceViaDet: degenerate metric at a coordinate singularity");
+				}
 		}
 	} // namespace FieldOperationDetail
 
@@ -156,7 +177,7 @@ namespace MML
 		/// @see Divergence, DivCart
 		/// Determinant divergence with status reporting and derivative diagnostics.
 		/// Degenerate center/stencil metrics are InvalidInput with ConvertToStatus, otherwise DomainError.
-		/// Normalize volume ratios in log space to avoid determinant underflow/overflow.
+		/// Volume ratios come from determinants with a separate exponent, so they neither underflow nor lose digits.
 		template<int N>
 		static EvaluationResult<Real> DivergenceViaDetDetailed(const IVectorFunction<N>& vectorField, const VectorN<Real, N>& pos,
 																													 const MetricTensorField<N>& metricTensorField,
@@ -192,23 +213,26 @@ namespace MML
 					result.value = div;
 					return;
 				}
-				auto logVolume = [&](const VectorN<Real, N>& x) {
+				auto determinant = [&](const VectorN<Real, N>& x) {
 					Singularity::RequireFiniteCoordinates<N>(x, "DivergenceViaDet");
 					try {
-						return Real(0.5) * Singularity::LogAbsDeterminant(metricTensorField.GetCovariantMetric(x));
+						return Singularity::AbsDeterminant(metricTensorField.GetCovariantMetric(x));
 					} catch (const SingularMatrixError& ex) {
 						throw DomainError(std::string("DivergenceViaDet: degenerate metric: ") + ex.what());
 					}
 				};
-				const Real reference = logVolume(pos);
-				if (config.derivative_order == 0 && config.check_finite)
-					static_cast<void>(sampling(pos));
+				const Singularity::ScaledDeterminant reference = determinant(pos);
 				auto volumeRatio = [&](const VectorN<Real, N>& x) {
-					const Real weight = std::exp(logVolume(x) - reference);
+					const Singularity::ScaledDeterminant moved = determinant(x);
+					const long shift = std::clamp(moved.exponent - reference.exponent, -100000L, 100000L);
+					const Real weight = std::sqrt(std::scalbn(moved.mantissa / reference.mantissa, static_cast<int>(shift)));
 					if (!std::isfinite(weight) || weight == 0)
 						throw NumericalMethodError("DivergenceViaDet: volume ratio underflow or overflow");
 					return weight;
 				};
+				FieldOperationDetail::RequireDeterminedVolume<N>(volumeRatio, pos);
+				if (config.derivative_order == 0 && config.check_finite)
+					static_cast<void>(sampling(pos));
 				Real div = 0, error = 0;
 				for (int i = 0; i < N; ++i) {
 					ScalarFunctionFromStdFunc<N> weightedComponent([&](const VectorN<Real, N>& x) {

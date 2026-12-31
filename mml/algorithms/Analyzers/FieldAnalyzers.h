@@ -212,7 +212,8 @@ namespace MML {
 			return maxCurl;
 		}
 
-		// Compute circulation around a closed circular path
+		// Compute circulation around a closed circular path, counterclockwise as seen from the tip of the normal.
+		// The rule uses numPoints equally spaced points of the circle, which converges very fast for smooth fields.
 		Real CirculationAroundCircle(const Vec3Cart& center, const Vec3Cart& normal, Real radius, int numPoints = 100) const {
 			FieldAnalyzerDetail::ValidatePoint(center);
 			FieldAnalyzerDetail::ValidatePoint(normal);
@@ -239,26 +240,16 @@ namespace MML {
 			Real dtheta = MML::Real(2.0) * Constants::PI / numPoints;
 
 			for (int i = 0; i < numPoints; ++i) {
-				Real theta = i * dtheta;
-				Real theta_next = (i + 1) * dtheta;
+				const Real theta = i * dtheta;
+				const Vec3Cart point = center + u * (radius * std::cos(theta)) + v * (radius * std::sin(theta));
+				FieldOperationDetail::CheckFinite(point, true);
+				const Vec3Cart tangent = v * std::cos(theta) - u * std::sin(theta);
 
-				// Current and next points on circle
-				Vec3Cart p1 = center + u * (radius * std::cos(theta)) + v * (radius * std::sin(theta));
-				Vec3Cart p2 = center + u * (radius * std::cos(theta_next)) + v * (radius * std::sin(theta_next));
-				FieldOperationDetail::CheckFinite(p1, true);
-				FieldOperationDetail::CheckFinite(p2, true);
-
-				// Tangent direction (dr)
-				Vec3Cart dr = p2 - p1;
-				FieldOperationDetail::CheckFinite(dr, true);
-
-				// Midpoint for field evaluation
-				Vec3Cart midpoint{std::midpoint(p1.X(), p2.X()), std::midpoint(p1.Y(), p2.Y()), std::midpoint(p1.Z(), p2.Z())};
-				VectorN<Real, 3> F = _field(midpoint);
+				const VectorN<Real, 3> F = _field(point);
 				FieldOperationDetail::CheckFinite(F, true);
 
 				// Add contribution F·dr
-				circulation += F[0] * dr.X() + F[1] * dr.Y() + F[2] * dr.Z();
+				circulation += (F[0] * tangent.X() + F[1] * tangent.Y() + F[2] * tangent.Z()) * radius * dtheta;
 				FieldOperationDetail::CheckFinite(circulation, true);
 			}
 
