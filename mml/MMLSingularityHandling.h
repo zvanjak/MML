@@ -127,26 +127,42 @@ namespace MML
 
 
 
-		/// Log absolute determinant via scaled partial-pivot elimination.
+		/// |det| = mantissa * 2^exponent; keeps every digit where the determinant itself would underflow or overflow.
+		struct ScaledDeterminant
+		{
+			Real mantissa = 1;
+			long exponent = 0;
+
+			void Multiply(Real factor) {
+				int factorExponent = 0, carry = 0;
+				const Real factorMantissa = std::frexp(std::abs(factor), &factorExponent);
+				mantissa = std::frexp(mantissa * factorMantissa, &carry);
+				exponent += static_cast<long>(factorExponent) + carry;
+			}
+		};
+
+		/// Absolute determinant via scaled partial-pivot elimination.
 		/// Uses the LU determinant identity (Numerical Recipes, chapter 2).
-		/// Avoids determinant underflow/overflow; pivot cutoff matches MatrixNM's norm-scaled rule.
+		/// Avoids determinant underflow/overflow. Each pivot is compared with its own row, as in matrix inversion, so
+		/// coordinates in different units do not make a metric singular.
 		template<class TMatrix>
-		Real LogAbsDeterminant(const TMatrix& matrix) {
+		ScaledDeterminant AbsDeterminant(const TMatrix& matrix) {
 			RequireFiniteMatrix(matrix, "Metric determinant");
 			const int n = matrix.rows();
 			if (n != matrix.cols() || n == 0)
-				throw ArgumentError("LogAbsDeterminant requires a nonempty square matrix");
-			Real scale = 0;
-			for (int i = 0; i < n; ++i)
-				for (int j = 0; j < n; ++j)
-					scale = std::max(scale, std::abs(matrix(i, j)));
-			if (scale == 0)
-				throw SingularMatrixError("Metric determinant: zero matrix");
+				throw ArgumentError("AbsDeterminant requires a nonempty square matrix");
 			auto work = matrix;
-			for (int i = 0; i < n; ++i)
+			ScaledDeterminant result;
+			for (int i = 0; i < n; ++i) {
+				Real rowScale = 0;
 				for (int j = 0; j < n; ++j)
-					work(i, j) /= scale;
-			Real result = n * std::log(scale);
+					rowScale = std::max(rowScale, std::abs(matrix(i, j)));
+				if (rowScale == 0)
+					throw SingularMatrixError("Metric determinant: zero row");
+				for (int j = 0; j < n; ++j)
+					work(i, j) /= rowScale;
+				result.Multiply(rowScale);
+			}
 			const Real cutoff = Precision::Eps * n;
 			for (int col = 0; col < n; ++col) {
 				int pivot = col;
@@ -158,16 +174,20 @@ namespace MML
 				if (pivot != col)
 					for (int j = col; j < n; ++j)
 						std::swap(work(col, j), work(pivot, j));
-				result += std::log(std::abs(work(col, col)));
+				result.Multiply(work(col, col));
 				for (int row = col + 1; row < n; ++row) {
 					const Real factor = work(row, col) / work(col, col);
 					for (int j = col + 1; j < n; ++j)
 						work(row, j) -= factor * work(col, j);
 				}
 			}
-			if (!std::isfinite(result))
-				throw NumericalMethodError("Metric log determinant is nonfinite");
 			return result;
+		}
+
+		template<class TMatrix>
+		Real LogAbsDeterminant(const TMatrix& matrix) {
+			const auto determinant = AbsDeterminant(matrix);
+			return std::log(determinant.mantissa) + static_cast<Real>(determinant.exponent) * std::log(Real(2));
 		}
 
 		inline bool IsNearZero(Real value, Real tol = DEFAULT_SINGULARITY_TOL) {

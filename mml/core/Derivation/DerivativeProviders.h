@@ -144,33 +144,9 @@ namespace MML::Differential {
 		VectorN<Real, N> WW() const {
 			return Derivation::AdaptiveSecondDerivative<N>([&](Real w) { return Sample(_u, w); }, _w, Sample(_u, _w), _scalesW).value;
 		}
-		/// The second derivatives along the two diagonals (scaleU, scaleW) and (scaleU, -scaleW) differ by
-		/// 4 scaleU scaleW times the mixed derivative.
 		VectorN<Real, N> UW() const {
-			const auto join = [](const VectorN<Real, N>& first, const VectorN<Real, N>& second) {
-				VectorN<Real, 2 * N> both;
-				for (int i = 0; i < N; ++i) {
-					both[i] = first[i];
-					both[N + i] = second[i];
-				}
-				return both;
-			};
-			const auto point = Sample(_u, _w);
-			const auto center = join(point, point);
-			auto best = Derivation::Detail::NoDerivative<N>();
-			for (Real scaleU : _scalesU)
-				for (Real scaleW : _scalesW) {
-					const auto diagonal = Derivation::AdaptiveSecondDerivative<2 * N>([&](Real s) {
-						return join(Sample(_u + s * scaleU, _w + s * scaleW), Sample(_u + s * scaleU, _w - s * scaleW));
-					}, Real(0), center, {Real(1)});
-					Derivation::AdaptiveDerivativeResult<N> mixed;
-					for (int i = 0; i < N; ++i) {
-						mixed.value[i] = (diagonal.value[i] - diagonal.value[N + i]) / 4 / scaleU / scaleW;
-						mixed.error[i] = (diagonal.error[i] + diagonal.error[N + i]) / 4 / scaleU / scaleW;
-					}
-					Derivation::Detail::PreferAgreeing(best, mixed);
-				}
-			return Derivation::Detail::MarkMissing(best).value;
+			return Derivation::AdaptiveMixedDerivative<N>([&](Real u, Real w) { return Sample(u, w); }, _u, _w,
+				Sample(_u, _w), _scalesU, _scalesW).value;
 		}
 	};
 

@@ -26,6 +26,7 @@
 #include <mml/core/Derivation/DerivationTensorField.h>
 #include <mml/core/CoordTransf/CoordTransfBase.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <typeinfo>
@@ -47,15 +48,15 @@ namespace MML
 	//                      signature (-,+,+,...) for interval classification.
 	//
 	//   Christoffel symbols:
-	//     First kind:   Γᵢⱼₖ = ½(∂gᵢₖ/∂qʲ + ∂gⱼₖ/∂qⁱ - ∂gᵢⱼ/∂qᵏ)
-	//     Second kind:  Γⁱⱼₖ = gⁱˡ Γₗⱼₖ  (connection coefficients)
+	//     First kind:   Γᵢⱼₖ = ½(∂gᵢₖ/∂qʲ + ∂gⱼₖ/∂qⁱ - ∂gᵢⱼ/∂qᵏ)  (the lowered index is the last one)
+	//     Second kind:  Γⁱⱼₖ = gⁱˡ Γⱼₖₗ  (connection coefficients)
 	//                   Symmetric in lower indices: Γⁱⱼₖ = Γⁱₖⱼ
 	//
 	//   Covariant derivative:  ∇ⱼvⁱ = ∂vⁱ/∂qʲ + Γⁱⱼₖ vᵏ
 	//
-	//   Numerical diff:  Derivatives of the metric computed via NDer4 (4th-order central
-	//                    differences) unless analytic forms are provided. Derivatives of
-	//                    fields use differences that find their own step.
+	//   Numerical diff:  Derivatives of the metric and of fields use differences that find
+	//                    their own step, unless analytic forms are provided. Curvature uses
+	//                    the second derivatives of the metric itself.
 	//
 	// See also: CoordTransf.h, FieldOperations.h
 	///////////////////////////////////////////////////////////////////////////////
@@ -210,7 +211,7 @@ namespace MML
 		/// @brief Get Christoffel symbol of the first kind Γᵢⱼₖ (all indices lowered)
 		/// @param i,j,k Indices
 		/// @param pos Position in coordinate space
-		/// @return Γᵢⱼₖ = gₘₖ Γᵐᵢⱼ (related to second kind via metric)
+		/// @return Γᵢⱼₖ = gₘₖ Γᵐᵢⱼ (the last index is the lowered one)
 		Real GetChristoffelSymbolFirstKind(int i, int j, int k, const VectorN<Real, N>& pos) const
 		{
 			ValidateChristoffelArguments(i, j, k, pos);
@@ -235,7 +236,7 @@ namespace MML
 			return GetChristoffelSymbolSecondKindNumerical(i, j, k, pos);
 		}
 
-		/// @brief Fourth-order numerical connection reference, bypassing analytical overrides.
+		/// @brief Numerical connection reference, bypassing analytical overrides.
 		/// @note Requires covariant metric storage. Singular matrices fail during inversion.
 		Real GetChristoffelSymbolSecondKindNumerical(int i, int j, int k, const VectorN<Real, N>& pos) const {
 			ValidateChristoffelArguments(i, j, k, pos);
@@ -481,9 +482,79 @@ namespace MML
 				throw IndexError("Connection derivative index outside metric dimension");
 			if (const auto* provider = dynamic_cast<const IMetricJetProvider<N>*>(this))
 				return ConnectionFromJet(provider->EvaluateMetricJet(pos), i, j, k, derivIndex);
-			return DerivativeAlongAxis<1>([&](const auto& x) {
-				return VectorN<Real, 1>{GetChristoffelSymbolSecondKind(i, j, k, x)};
-			}, derivIndex, pos)[0];
+			if (HasAnalyticalConnection(i, j, k, pos))
+				return DerivativeAlongAxis<1>([&](const auto& x) {
+					return VectorN<Real, 1>{GetChristoffelSymbolSecondKind(i, j, k, x)};
+				}, derivIndex, pos)[0];
+			return DeriveChristoffelSymbolSecondKindNumerical(i, j, k, derivIndex, pos);
+		}
+
+		/// True if this coefficient comes from an override and not from differences of the metric. An override
+		/// with exactly the numerical value does not matter: it describes the same metric.
+		bool HasAnalyticalConnection(int i, int j, int k, const VectorN<Real, N>& pos) const {
+			const Real connection = GetChristoffelSymbolSecondKind(i, j, k, pos);
+			try {
+				return connection != GetChristoffelSymbolSecondKindNumerical(i, j, k, pos);
+			}
+			catch (const MMLException&) {
+				return true;
+			}
+		}
+
+		/// Derivative of the numerical connection from the second derivatives of the metric:
+		///   ∂ₐΓⁱⱼₖ = -gⁱˡ ∂ₐgₗₘ Γᵐⱼₖ + ½ gⁱˡ (∂ₐ∂ⱼgₗₖ + ∂ₐ∂ₖgₗⱼ - ∂ₐ∂ₗgⱼₖ)
+		/// Differences of the connection would amplify its rounding errors, which are far above Eps when the
+		/// metric is nearly constant (a weak gravitational field in SI units).
+		Real DeriveChristoffelSymbolSecondKindNumerical(int i, int j, int k, int derivIndex, const VectorN<Real, N>& pos) const {
+			const auto inverse = GetContravariantMetric(pos);
+			Real result = 0;
+			for (int l = 0; l < N; ++l) {
+				if (inverse(i, l) == 0) continue;
+				const auto rowDerivative = DerivativeAlongAxis<N>([&](const auto& x) {
+					VectorN<Real, N> row;
+					for (int m = 0; m < N; ++m) row[m] = this->component(l, m, x);
+					return row;
+				}, derivIndex, pos);
+				Real term = Real(0.5) * (SecondPartialOfComponent(l, k, derivIndex, j, pos) +
+					SecondPartialOfComponent(l, j, derivIndex, k, pos) - SecondPartialOfComponent(j, k, derivIndex, l, pos));
+				for (int m = 0; m < N; ++m)
+					if (rowDerivative[m] != 0)
+						term -= rowDerivative[m] * GetChristoffelSymbolSecondKindNumerical(m, j, k, pos);
+				result += inverse(i, l) * term;
+			}
+			if (!std::isfinite(result))
+				throw DomainError("Numerical Christoffel derivative is not finite");
+			return result;
+		}
+
+		/// ∂ₐ∂_b gᵢⱼ with a step that adapts to the metric. It does not depend on the order of a and b.
+		Real SecondPartialOfComponent(int i, int j, int a, int b, const VectorN<Real, N>& pos) const {
+			const auto axisA = Derivation::FieldAxis::template Cartesian<N>(pos, std::min(a, b));
+			const auto axisB = Derivation::FieldAxis::template Cartesian<N>(pos, std::max(a, b));
+			const VectorN<Real, 1> center{this->component(i, j, pos)};
+			const auto sample = [&](const VectorN<Real, N>& x) {
+				try {
+					return VectorN<Real, 1>{this->component(i, j, x)};
+				}
+				catch (const MMLException&) {
+					return VectorN<Real, 1>{std::numeric_limits<Real>::quiet_NaN()};
+				}
+			};
+			const Real derivative = a == b
+				? Derivation::AdaptiveSecondDerivative<1>([&](Real coordinate) {
+						auto moved = pos;
+						moved[a] = coordinate;
+						return sample(moved);
+					}, pos[a], center, axisA.scales).value[0]
+				: Derivation::AdaptiveMixedDerivative<1>([&](Real first, Real second) {
+						auto moved = pos;
+						moved[axisA.index] = first;
+						moved[axisB.index] = second;
+						return sample(moved);
+					}, pos[axisA.index], pos[axisB.index], center, axisA.scales, axisB.scales).value[0];
+			if (!std::isfinite(derivative))
+				throw DomainError("Metric tensor - the second derivative is not finite");
+			return derivative;
 		}
 
 		/// Partial derivatives of M values with a step that adapts to the metric, because the coordinates can have
@@ -544,12 +615,30 @@ namespace MML
 			return ds2;
 		}
 
+		/// @param tolerance An interval is null if |ds²| is at most this fraction of the sum of |g_ij dx^i dx^j|,
+		///        so the class does not depend on the unit of length.
 		IntervalType ClassifyInterval(const VectorN<Real, N>& displacement, const VectorN<Real, N>& pos,
 			Real tolerance = Precision::ZeroTolerance) const
 		{
 			ValidateNonNegativeTolerance(tolerance, "Lorentzian interval tolerance");
-			Real ds2 = IntervalSquared(displacement, pos);
-			if (std::abs(ds2) <= tolerance)
+			Singularity::RequireFiniteCoordinates<N>(displacement, "Lorentzian interval displacement");
+			Real largest = 0;
+			for (int i = 0; i < N; i++)
+				largest = std::max(largest, std::abs(displacement[i]));
+			if (largest == 0)
+				return IntervalType::Null;
+			// The class depends only on the direction; a unit size avoids underflow and overflow.
+			const MatrixNM<Real, N, N> g = this->GetCovariantMetric(pos);
+			Real ds2 = 0, size = 0;
+			for (int i = 0; i < N; i++)
+				for (int j = 0; j < N; j++) {
+					const Real term = g(i, j) * (displacement[i] / largest) * (displacement[j] / largest);
+					ds2 += term;
+					size += std::abs(term);
+				}
+			if (!std::isfinite(size))
+				throw NumericalMethodError("Lorentzian interval is not representable");
+			if (std::abs(ds2) <= tolerance * size)
 				return IntervalType::Null;
 			return ds2 < static_cast<MML::Real>(0.0) ? IntervalType::Timelike : IntervalType::Spacelike;
 		}
@@ -651,17 +740,13 @@ namespace MML
 			if (i == 0 && j == 0)
 				return 1.0;
 			else if (i == 1 && j == 1)
-			{
-				Real r2 = pos[0] * pos[0];
-				return Singularity::SafeDivide(1.0, r2, SingularityPolicy::Throw,
-					"MetricTensorSphericalContravar g^11: r=0 singularity");
-			}
+				return POW2(Singularity::SafeDivide(1.0, pos[0], SingularityPolicy::Throw,
+					"MetricTensorSphericalContravar g^11: r=0 singularity"));
 			else if (i == 2 && j == 2)
-			{
-				Real r2sin2 = pos[0] * pos[0] * std::sin(pos[1]) * std::sin(pos[1]);
-				return Singularity::SafeDivide(1.0, r2sin2, SingularityPolicy::Throw,
-					"MetricTensorSphericalContravar g^22: r=0 or theta=0/pi singularity");
-			}
+				return POW2(Singularity::SafeDivide(1.0, pos[0], SingularityPolicy::Throw,
+						"MetricTensorSphericalContravar g^22: r=0 singularity") *
+					Singularity::SafeDivide(1.0, std::sin(pos[1]), SingularityPolicy::Throw,
+						"MetricTensorSphericalContravar g^22: theta=0/pi singularity"));
 			else
 				return 0.0;
 		}

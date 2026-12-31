@@ -1918,26 +1918,42 @@ namespace MML
 
 
 
-		/// Log absolute determinant via scaled partial-pivot elimination.
+		/// |det| = mantissa * 2^exponent; keeps every digit where the determinant itself would underflow or overflow.
+		struct ScaledDeterminant
+		{
+			Real mantissa = 1;
+			long exponent = 0;
+
+			void Multiply(Real factor) {
+				int factorExponent = 0, carry = 0;
+				const Real factorMantissa = std::frexp(std::abs(factor), &factorExponent);
+				mantissa = std::frexp(mantissa * factorMantissa, &carry);
+				exponent += static_cast<long>(factorExponent) + carry;
+			}
+		};
+
+		/// Absolute determinant via scaled partial-pivot elimination.
 		/// Uses the LU determinant identity (Numerical Recipes, chapter 2).
-		/// Avoids determinant underflow/overflow; pivot cutoff matches MatrixNM's norm-scaled rule.
+		/// Avoids determinant underflow/overflow. Each pivot is compared with its own row, as in matrix inversion, so
+		/// coordinates in different units do not make a metric singular.
 		template<class TMatrix>
-		Real LogAbsDeterminant(const TMatrix& matrix) {
+		ScaledDeterminant AbsDeterminant(const TMatrix& matrix) {
 			RequireFiniteMatrix(matrix, "Metric determinant");
 			const int n = matrix.rows();
 			if (n != matrix.cols() || n == 0)
-				throw ArgumentError("LogAbsDeterminant requires a nonempty square matrix");
-			Real scale = 0;
-			for (int i = 0; i < n; ++i)
-				for (int j = 0; j < n; ++j)
-					scale = std::max(scale, std::abs(matrix(i, j)));
-			if (scale == 0)
-				throw SingularMatrixError("Metric determinant: zero matrix");
+				throw ArgumentError("AbsDeterminant requires a nonempty square matrix");
 			auto work = matrix;
-			for (int i = 0; i < n; ++i)
+			ScaledDeterminant result;
+			for (int i = 0; i < n; ++i) {
+				Real rowScale = 0;
 				for (int j = 0; j < n; ++j)
-					work(i, j) /= scale;
-			Real result = n * std::log(scale);
+					rowScale = std::max(rowScale, std::abs(matrix(i, j)));
+				if (rowScale == 0)
+					throw SingularMatrixError("Metric determinant: zero row");
+				for (int j = 0; j < n; ++j)
+					work(i, j) /= rowScale;
+				result.Multiply(rowScale);
+			}
 			const Real cutoff = Precision::Eps * n;
 			for (int col = 0; col < n; ++col) {
 				int pivot = col;
@@ -1949,16 +1965,20 @@ namespace MML
 				if (pivot != col)
 					for (int j = col; j < n; ++j)
 						std::swap(work(col, j), work(pivot, j));
-				result += std::log(std::abs(work(col, col)));
+				result.Multiply(work(col, col));
 				for (int row = col + 1; row < n; ++row) {
 					const Real factor = work(row, col) / work(col, col);
 					for (int j = col + 1; j < n; ++j)
 						work(row, j) -= factor * work(col, j);
 				}
 			}
-			if (!std::isfinite(result))
-				throw NumericalMethodError("Metric log determinant is nonfinite");
 			return result;
+		}
+
+		template<class TMatrix>
+		Real LogAbsDeterminant(const TMatrix& matrix) {
+			const auto determinant = AbsDeterminant(matrix);
+			return std::log(determinant.mantissa) + static_cast<Real>(determinant.exponent) * std::log(Real(2));
 		}
 
 		inline bool IsNearZero(Real value, Real tol = DEFAULT_SINGULARITY_TOL) {
@@ -38591,6 +38611,39 @@ namespace MML::Derivation
 		return Detail::MarkMissing(best);
 	}
 
+	/// @brief Mixed derivative ∂²f/∂x∂y of f: R² -> R^M, found in the same way.
+	/// @details The second derivatives along the two diagonals (scaleX, scaleY) and (scaleX, -scaleY) differ by
+	///          4 scaleX scaleY times the mixed derivative.
+	/// @param f Callable (Real, Real) -> VectorN<Real, M>
+	/// @param center f(x, y)
+	template<int M, class Function>
+	AdaptiveDerivativeResult<M> AdaptiveMixedDerivative(Function&& f, Real x, Real y, const VectorN<Real, M>& center,
+		const DerivativeScales& scalesX, const DerivativeScales& scalesY) {
+		const auto join = [](const VectorN<Real, M>& first, const VectorN<Real, M>& second) {
+			VectorN<Real, 2 * M> both;
+			for (int i = 0; i < M; ++i) {
+				both[i] = first[i];
+				both[M + i] = second[i];
+			}
+			return both;
+		};
+		const auto centers = join(center, center);
+		auto best = Detail::NoDerivative<M>();
+		for (Real scaleX : scalesX)
+			for (Real scaleY : scalesY) {
+				const auto diagonal = AdaptiveSecondDerivative<2 * M>([&](Real s) {
+					return join(f(x + s * scaleX, y + s * scaleY), f(x + s * scaleX, y - s * scaleY));
+				}, Real(0), centers, {Real(1)});
+				AdaptiveDerivativeResult<M> mixed;
+				for (int i = 0; i < M; ++i) {
+					mixed.value[i] = (diagonal.value[i] - diagonal.value[M + i]) / 4 / scaleX / scaleY;
+					mixed.error[i] = (diagonal.error[i] + diagonal.error[M + i]) / 4 / scaleX / scaleY;
+				}
+				Detail::PreferAgreeing(best, mixed);
+			}
+		return Detail::MarkMissing(best);
+	}
+
 	/// Third derivative at x of a function Real -> VectorN<Real, M>, for the same scales as the first.
 	/// @param limit f is not evaluated farther from x than twice this
 	template<int M, class Function>
@@ -43544,33 +43597,9 @@ namespace MML::Differential {
 		VectorN<Real, N> WW() const {
 			return Derivation::AdaptiveSecondDerivative<N>([&](Real w) { return Sample(_u, w); }, _w, Sample(_u, _w), _scalesW).value;
 		}
-		/// The second derivatives along the two diagonals (scaleU, scaleW) and (scaleU, -scaleW) differ by
-		/// 4 scaleU scaleW times the mixed derivative.
 		VectorN<Real, N> UW() const {
-			const auto join = [](const VectorN<Real, N>& first, const VectorN<Real, N>& second) {
-				VectorN<Real, 2 * N> both;
-				for (int i = 0; i < N; ++i) {
-					both[i] = first[i];
-					both[N + i] = second[i];
-				}
-				return both;
-			};
-			const auto point = Sample(_u, _w);
-			const auto center = join(point, point);
-			auto best = Derivation::Detail::NoDerivative<N>();
-			for (Real scaleU : _scalesU)
-				for (Real scaleW : _scalesW) {
-					const auto diagonal = Derivation::AdaptiveSecondDerivative<2 * N>([&](Real s) {
-						return join(Sample(_u + s * scaleU, _w + s * scaleW), Sample(_u + s * scaleU, _w - s * scaleW));
-					}, Real(0), center, {Real(1)});
-					Derivation::AdaptiveDerivativeResult<N> mixed;
-					for (int i = 0; i < N; ++i) {
-						mixed.value[i] = (diagonal.value[i] - diagonal.value[N + i]) / 4 / scaleU / scaleW;
-						mixed.error[i] = (diagonal.error[i] + diagonal.error[N + i]) / 4 / scaleU / scaleW;
-					}
-					Derivation::Detail::PreferAgreeing(best, mixed);
-				}
-			return Derivation::Detail::MarkMissing(best).value;
+			return Derivation::AdaptiveMixedDerivative<N>([&](Real u, Real w) { return Sample(u, w); }, _u, _w,
+				Sample(_u, _w), _scalesU, _scalesW).value;
 		}
 	};
 
@@ -51042,15 +51071,15 @@ namespace MML
 	//                      signature (-,+,+,...) for interval classification.
 	//
 	//   Christoffel symbols:
-	//     First kind:   Γᵢⱼₖ = ½(∂gᵢₖ/∂qʲ + ∂gⱼₖ/∂qⁱ - ∂gᵢⱼ/∂qᵏ)
-	//     Second kind:  Γⁱⱼₖ = gⁱˡ Γₗⱼₖ  (connection coefficients)
+	//     First kind:   Γᵢⱼₖ = ½(∂gᵢₖ/∂qʲ + ∂gⱼₖ/∂qⁱ - ∂gᵢⱼ/∂qᵏ)  (the lowered index is the last one)
+	//     Second kind:  Γⁱⱼₖ = gⁱˡ Γⱼₖₗ  (connection coefficients)
 	//                   Symmetric in lower indices: Γⁱⱼₖ = Γⁱₖⱼ
 	//
 	//   Covariant derivative:  ∇ⱼvⁱ = ∂vⁱ/∂qʲ + Γⁱⱼₖ vᵏ
 	//
-	//   Numerical diff:  Derivatives of the metric computed via NDer4 (4th-order central
-	//                    differences) unless analytic forms are provided. Derivatives of
-	//                    fields use differences that find their own step.
+	//   Numerical diff:  Derivatives of the metric and of fields use differences that find
+	//                    their own step, unless analytic forms are provided. Curvature uses
+	//                    the second derivatives of the metric itself.
 	//
 	// See also: CoordTransf.h, FieldOperations.h
 	///////////////////////////////////////////////////////////////////////////////
@@ -51205,7 +51234,7 @@ namespace MML
 		/// @brief Get Christoffel symbol of the first kind Γᵢⱼₖ (all indices lowered)
 		/// @param i,j,k Indices
 		/// @param pos Position in coordinate space
-		/// @return Γᵢⱼₖ = gₘₖ Γᵐᵢⱼ (related to second kind via metric)
+		/// @return Γᵢⱼₖ = gₘₖ Γᵐᵢⱼ (the last index is the lowered one)
 		Real GetChristoffelSymbolFirstKind(int i, int j, int k, const VectorN<Real, N>& pos) const
 		{
 			ValidateChristoffelArguments(i, j, k, pos);
@@ -51230,7 +51259,7 @@ namespace MML
 			return GetChristoffelSymbolSecondKindNumerical(i, j, k, pos);
 		}
 
-		/// @brief Fourth-order numerical connection reference, bypassing analytical overrides.
+		/// @brief Numerical connection reference, bypassing analytical overrides.
 		/// @note Requires covariant metric storage. Singular matrices fail during inversion.
 		Real GetChristoffelSymbolSecondKindNumerical(int i, int j, int k, const VectorN<Real, N>& pos) const {
 			ValidateChristoffelArguments(i, j, k, pos);
@@ -51476,9 +51505,79 @@ namespace MML
 				throw IndexError("Connection derivative index outside metric dimension");
 			if (const auto* provider = dynamic_cast<const IMetricJetProvider<N>*>(this))
 				return ConnectionFromJet(provider->EvaluateMetricJet(pos), i, j, k, derivIndex);
-			return DerivativeAlongAxis<1>([&](const auto& x) {
-				return VectorN<Real, 1>{GetChristoffelSymbolSecondKind(i, j, k, x)};
-			}, derivIndex, pos)[0];
+			if (HasAnalyticalConnection(i, j, k, pos))
+				return DerivativeAlongAxis<1>([&](const auto& x) {
+					return VectorN<Real, 1>{GetChristoffelSymbolSecondKind(i, j, k, x)};
+				}, derivIndex, pos)[0];
+			return DeriveChristoffelSymbolSecondKindNumerical(i, j, k, derivIndex, pos);
+		}
+
+		/// True if this coefficient comes from an override and not from differences of the metric. An override
+		/// with exactly the numerical value does not matter: it describes the same metric.
+		bool HasAnalyticalConnection(int i, int j, int k, const VectorN<Real, N>& pos) const {
+			const Real connection = GetChristoffelSymbolSecondKind(i, j, k, pos);
+			try {
+				return connection != GetChristoffelSymbolSecondKindNumerical(i, j, k, pos);
+			}
+			catch (const MMLException&) {
+				return true;
+			}
+		}
+
+		/// Derivative of the numerical connection from the second derivatives of the metric:
+		///   ∂ₐΓⁱⱼₖ = -gⁱˡ ∂ₐgₗₘ Γᵐⱼₖ + ½ gⁱˡ (∂ₐ∂ⱼgₗₖ + ∂ₐ∂ₖgₗⱼ - ∂ₐ∂ₗgⱼₖ)
+		/// Differences of the connection would amplify its rounding errors, which are far above Eps when the
+		/// metric is nearly constant (a weak gravitational field in SI units).
+		Real DeriveChristoffelSymbolSecondKindNumerical(int i, int j, int k, int derivIndex, const VectorN<Real, N>& pos) const {
+			const auto inverse = GetContravariantMetric(pos);
+			Real result = 0;
+			for (int l = 0; l < N; ++l) {
+				if (inverse(i, l) == 0) continue;
+				const auto rowDerivative = DerivativeAlongAxis<N>([&](const auto& x) {
+					VectorN<Real, N> row;
+					for (int m = 0; m < N; ++m) row[m] = this->component(l, m, x);
+					return row;
+				}, derivIndex, pos);
+				Real term = Real(0.5) * (SecondPartialOfComponent(l, k, derivIndex, j, pos) +
+					SecondPartialOfComponent(l, j, derivIndex, k, pos) - SecondPartialOfComponent(j, k, derivIndex, l, pos));
+				for (int m = 0; m < N; ++m)
+					if (rowDerivative[m] != 0)
+						term -= rowDerivative[m] * GetChristoffelSymbolSecondKindNumerical(m, j, k, pos);
+				result += inverse(i, l) * term;
+			}
+			if (!std::isfinite(result))
+				throw DomainError("Numerical Christoffel derivative is not finite");
+			return result;
+		}
+
+		/// ∂ₐ∂_b gᵢⱼ with a step that adapts to the metric. It does not depend on the order of a and b.
+		Real SecondPartialOfComponent(int i, int j, int a, int b, const VectorN<Real, N>& pos) const {
+			const auto axisA = Derivation::FieldAxis::template Cartesian<N>(pos, std::min(a, b));
+			const auto axisB = Derivation::FieldAxis::template Cartesian<N>(pos, std::max(a, b));
+			const VectorN<Real, 1> center{this->component(i, j, pos)};
+			const auto sample = [&](const VectorN<Real, N>& x) {
+				try {
+					return VectorN<Real, 1>{this->component(i, j, x)};
+				}
+				catch (const MMLException&) {
+					return VectorN<Real, 1>{std::numeric_limits<Real>::quiet_NaN()};
+				}
+			};
+			const Real derivative = a == b
+				? Derivation::AdaptiveSecondDerivative<1>([&](Real coordinate) {
+						auto moved = pos;
+						moved[a] = coordinate;
+						return sample(moved);
+					}, pos[a], center, axisA.scales).value[0]
+				: Derivation::AdaptiveMixedDerivative<1>([&](Real first, Real second) {
+						auto moved = pos;
+						moved[axisA.index] = first;
+						moved[axisB.index] = second;
+						return sample(moved);
+					}, pos[axisA.index], pos[axisB.index], center, axisA.scales, axisB.scales).value[0];
+			if (!std::isfinite(derivative))
+				throw DomainError("Metric tensor - the second derivative is not finite");
+			return derivative;
 		}
 
 		/// Partial derivatives of M values with a step that adapts to the metric, because the coordinates can have
@@ -51539,12 +51638,30 @@ namespace MML
 			return ds2;
 		}
 
+		/// @param tolerance An interval is null if |ds²| is at most this fraction of the sum of |g_ij dx^i dx^j|,
+		///        so the class does not depend on the unit of length.
 		IntervalType ClassifyInterval(const VectorN<Real, N>& displacement, const VectorN<Real, N>& pos,
 			Real tolerance = Precision::ZeroTolerance) const
 		{
 			ValidateNonNegativeTolerance(tolerance, "Lorentzian interval tolerance");
-			Real ds2 = IntervalSquared(displacement, pos);
-			if (std::abs(ds2) <= tolerance)
+			Singularity::RequireFiniteCoordinates<N>(displacement, "Lorentzian interval displacement");
+			Real largest = 0;
+			for (int i = 0; i < N; i++)
+				largest = std::max(largest, std::abs(displacement[i]));
+			if (largest == 0)
+				return IntervalType::Null;
+			// The class depends only on the direction; a unit size avoids underflow and overflow.
+			const MatrixNM<Real, N, N> g = this->GetCovariantMetric(pos);
+			Real ds2 = 0, size = 0;
+			for (int i = 0; i < N; i++)
+				for (int j = 0; j < N; j++) {
+					const Real term = g(i, j) * (displacement[i] / largest) * (displacement[j] / largest);
+					ds2 += term;
+					size += std::abs(term);
+				}
+			if (!std::isfinite(size))
+				throw NumericalMethodError("Lorentzian interval is not representable");
+			if (std::abs(ds2) <= tolerance * size)
 				return IntervalType::Null;
 			return ds2 < static_cast<MML::Real>(0.0) ? IntervalType::Timelike : IntervalType::Spacelike;
 		}
@@ -51646,17 +51763,13 @@ namespace MML
 			if (i == 0 && j == 0)
 				return 1.0;
 			else if (i == 1 && j == 1)
-			{
-				Real r2 = pos[0] * pos[0];
-				return Singularity::SafeDivide(1.0, r2, SingularityPolicy::Throw,
-					"MetricTensorSphericalContravar g^11: r=0 singularity");
-			}
+				return POW2(Singularity::SafeDivide(1.0, pos[0], SingularityPolicy::Throw,
+					"MetricTensorSphericalContravar g^11: r=0 singularity"));
 			else if (i == 2 && j == 2)
-			{
-				Real r2sin2 = pos[0] * pos[0] * std::sin(pos[1]) * std::sin(pos[1]);
-				return Singularity::SafeDivide(1.0, r2sin2, SingularityPolicy::Throw,
-					"MetricTensorSphericalContravar g^22: r=0 or theta=0/pi singularity");
-			}
+				return POW2(Singularity::SafeDivide(1.0, pos[0], SingularityPolicy::Throw,
+						"MetricTensorSphericalContravar g^22: r=0 singularity") *
+					Singularity::SafeDivide(1.0, std::sin(pos[1]), SingularityPolicy::Throw,
+						"MetricTensorSphericalContravar g^22: theta=0/pi singularity"));
 			else
 				return 0.0;
 		}
@@ -52612,6 +52725,25 @@ namespace MML
 			}
 			return result;
 		}
+
+		/// A pole such as theta = pi is not exactly representable, so the volume element there is a rounding error
+		/// and not zero. It then changes at least twofold between neighboring values of a coordinate.
+		template<int N, class VolumeRatio>
+		void RequireDeterminedVolume(VolumeRatio&& volumeRatio, const VectorN<Real, N>& pos) {
+			for (int i = 0; i < N; ++i)
+				for (Real direction : {-std::numeric_limits<Real>::infinity(), std::numeric_limits<Real>::infinity()}) {
+					auto neighbor = pos;
+					neighbor[i] = std::nextafter(pos[i], direction);
+					Real ratio = 1;
+					try {
+						ratio = volumeRatio(neighbor);
+					} catch (const MMLException&) {
+						continue;	// the metric ends here
+					}
+					if (ratio >= 2 || ratio <= Real(0.5))
+						throw DomainError("DivergenceViaDet: degenerate metric at a coordinate singularity");
+				}
+		}
 	} // namespace FieldOperationDetail
 
 	///////////////////////////////////////////////////////////////////////////////////////////
@@ -52711,7 +52843,7 @@ namespace MML
 		/// @see Divergence, DivCart
 		/// Determinant divergence with status reporting and derivative diagnostics.
 		/// Degenerate center/stencil metrics are InvalidInput with ConvertToStatus, otherwise DomainError.
-		/// Normalize volume ratios in log space to avoid determinant underflow/overflow.
+		/// Volume ratios come from determinants with a separate exponent, so they neither underflow nor lose digits.
 		template<int N>
 		static EvaluationResult<Real> DivergenceViaDetDetailed(const IVectorFunction<N>& vectorField, const VectorN<Real, N>& pos,
 																													 const MetricTensorField<N>& metricTensorField,
@@ -52747,23 +52879,26 @@ namespace MML
 					result.value = div;
 					return;
 				}
-				auto logVolume = [&](const VectorN<Real, N>& x) {
+				auto determinant = [&](const VectorN<Real, N>& x) {
 					Singularity::RequireFiniteCoordinates<N>(x, "DivergenceViaDet");
 					try {
-						return Real(0.5) * Singularity::LogAbsDeterminant(metricTensorField.GetCovariantMetric(x));
+						return Singularity::AbsDeterminant(metricTensorField.GetCovariantMetric(x));
 					} catch (const SingularMatrixError& ex) {
 						throw DomainError(std::string("DivergenceViaDet: degenerate metric: ") + ex.what());
 					}
 				};
-				const Real reference = logVolume(pos);
-				if (config.derivative_order == 0 && config.check_finite)
-					static_cast<void>(sampling(pos));
+				const Singularity::ScaledDeterminant reference = determinant(pos);
 				auto volumeRatio = [&](const VectorN<Real, N>& x) {
-					const Real weight = std::exp(logVolume(x) - reference);
+					const Singularity::ScaledDeterminant moved = determinant(x);
+					const long shift = std::clamp(moved.exponent - reference.exponent, -100000L, 100000L);
+					const Real weight = std::sqrt(std::scalbn(moved.mantissa / reference.mantissa, static_cast<int>(shift)));
 					if (!std::isfinite(weight) || weight == 0)
 						throw NumericalMethodError("DivergenceViaDet: volume ratio underflow or overflow");
 					return weight;
 				};
+				FieldOperationDetail::RequireDeterminedVolume<N>(volumeRatio, pos);
+				if (config.derivative_order == 0 && config.check_finite)
+					static_cast<void>(sampling(pos));
 				Real div = 0, error = 0;
 				for (int i = 0; i < N; ++i) {
 					ScalarFunctionFromStdFunc<N> weightedComponent([&](const VectorN<Real, N>& x) {
@@ -84596,7 +84731,8 @@ namespace MML {
 			return maxCurl;
 		}
 
-		// Compute circulation around a closed circular path
+		// Compute circulation around a closed circular path, counterclockwise as seen from the tip of the normal.
+		// The rule uses numPoints equally spaced points of the circle, which converges very fast for smooth fields.
 		Real CirculationAroundCircle(const Vec3Cart& center, const Vec3Cart& normal, Real radius, int numPoints = 100) const {
 			FieldAnalyzerDetail::ValidatePoint(center);
 			FieldAnalyzerDetail::ValidatePoint(normal);
@@ -84623,26 +84759,16 @@ namespace MML {
 			Real dtheta = MML::Real(2.0) * Constants::PI / numPoints;
 
 			for (int i = 0; i < numPoints; ++i) {
-				Real theta = i * dtheta;
-				Real theta_next = (i + 1) * dtheta;
+				const Real theta = i * dtheta;
+				const Vec3Cart point = center + u * (radius * std::cos(theta)) + v * (radius * std::sin(theta));
+				FieldOperationDetail::CheckFinite(point, true);
+				const Vec3Cart tangent = v * std::cos(theta) - u * std::sin(theta);
 
-				// Current and next points on circle
-				Vec3Cart p1 = center + u * (radius * std::cos(theta)) + v * (radius * std::sin(theta));
-				Vec3Cart p2 = center + u * (radius * std::cos(theta_next)) + v * (radius * std::sin(theta_next));
-				FieldOperationDetail::CheckFinite(p1, true);
-				FieldOperationDetail::CheckFinite(p2, true);
-
-				// Tangent direction (dr)
-				Vec3Cart dr = p2 - p1;
-				FieldOperationDetail::CheckFinite(dr, true);
-
-				// Midpoint for field evaluation
-				Vec3Cart midpoint{std::midpoint(p1.X(), p2.X()), std::midpoint(p1.Y(), p2.Y()), std::midpoint(p1.Z(), p2.Z())};
-				VectorN<Real, 3> F = _field(midpoint);
+				const VectorN<Real, 3> F = _field(point);
 				FieldOperationDetail::CheckFinite(F, true);
 
 				// Add contribution F·dr
-				circulation += F[0] * dr.X() + F[1] * dr.Y() + F[2] * dr.Z();
+				circulation += (F[0] * tangent.X() + F[1] * tangent.Y() + F[2] * tangent.Z()) * radius * dtheta;
 				FieldOperationDetail::CheckFinite(circulation, true);
 			}
 

@@ -216,6 +216,39 @@ namespace MML::Derivation
 		return Detail::MarkMissing(best);
 	}
 
+	/// @brief Mixed derivative ∂²f/∂x∂y of f: R² -> R^M, found in the same way.
+	/// @details The second derivatives along the two diagonals (scaleX, scaleY) and (scaleX, -scaleY) differ by
+	///          4 scaleX scaleY times the mixed derivative.
+	/// @param f Callable (Real, Real) -> VectorN<Real, M>
+	/// @param center f(x, y)
+	template<int M, class Function>
+	AdaptiveDerivativeResult<M> AdaptiveMixedDerivative(Function&& f, Real x, Real y, const VectorN<Real, M>& center,
+		const DerivativeScales& scalesX, const DerivativeScales& scalesY) {
+		const auto join = [](const VectorN<Real, M>& first, const VectorN<Real, M>& second) {
+			VectorN<Real, 2 * M> both;
+			for (int i = 0; i < M; ++i) {
+				both[i] = first[i];
+				both[M + i] = second[i];
+			}
+			return both;
+		};
+		const auto centers = join(center, center);
+		auto best = Detail::NoDerivative<M>();
+		for (Real scaleX : scalesX)
+			for (Real scaleY : scalesY) {
+				const auto diagonal = AdaptiveSecondDerivative<2 * M>([&](Real s) {
+					return join(f(x + s * scaleX, y + s * scaleY), f(x + s * scaleX, y - s * scaleY));
+				}, Real(0), centers, {Real(1)});
+				AdaptiveDerivativeResult<M> mixed;
+				for (int i = 0; i < M; ++i) {
+					mixed.value[i] = (diagonal.value[i] - diagonal.value[M + i]) / 4 / scaleX / scaleY;
+					mixed.error[i] = (diagonal.error[i] + diagonal.error[M + i]) / 4 / scaleX / scaleY;
+				}
+				Detail::PreferAgreeing(best, mixed);
+			}
+		return Detail::MarkMissing(best);
+	}
+
 	/// Third derivative at x of a function Real -> VectorN<Real, M>, for the same scales as the first.
 	/// @param limit f is not evaluated farther from x than twice this
 	template<int M, class Function>

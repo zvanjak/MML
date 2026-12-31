@@ -858,8 +858,8 @@ std::cout << "Solenoidal: " << solenoidal
 
 `DivergenceAt`, `CurlAt`, `IsSolenoidalAt`, and `IsIrrotationalAt` evaluate a point.
 `MaxDivergence` and `MaxCurlMagnitude` return sampled maxima, not certified bounds.
-`CirculationAroundCircle` approximates the oriented circular line integral using
-midpoint field values on polygonal chords.
+`CirculationAroundCircle` approximates the oriented circular line integral with the
+tangential field at equally spaced points of the circle. It converges very fast for smooth fields.
 
 ### Sampling, failure, and lifetime contracts
 
