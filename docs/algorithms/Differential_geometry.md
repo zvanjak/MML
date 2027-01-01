@@ -16,11 +16,11 @@ Comprehensive toolkit for **differential geometry of curves and surfaces** - fro
 
 ## Optional Geometry Modules
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Differential_geometry.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Differential_geometry.md).
 
 ## Organization Notes
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Differential_geometry.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Differential_geometry.md).
 
 ## Quick Reference
 
@@ -917,23 +917,23 @@ aκ₁ + bτ₁ = constant
 
 ### Surfaces And Intrinsic Geometry
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Differential_geometry.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Differential_geometry.md).
 
 ### Differential Forms And Stokes-Family Checks
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Differential_geometry.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Differential_geometry.md).
 
 ### Charts And Frames
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Differential_geometry.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Differential_geometry.md).
 
 ### Numerical And Singularity Guidance
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Differential_geometry.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Differential_geometry.md).
 
 ### Focused Validation Tags
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Differential_geometry.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Differential_geometry.md).
 
 ## Summary
 

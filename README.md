@@ -690,7 +690,7 @@ simplicity, API consistency, source readability, and cross-domain mathematical c
 
 ## 💎 Pro Extensions
 
-> **Unlock advanced capabilities** with our commercial add-on packages.
+> **Unlock advanced capabilities** with our commercial add-on packages. The `mml_ext` extension is free: it is MIT licensed, like MML core.
 
 ### 📦 MML Packages
 

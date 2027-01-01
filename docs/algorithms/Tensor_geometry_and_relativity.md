@@ -101,7 +101,7 @@ Reference validation geometries:
 
 ## Geodesic Algorithm
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Geodesic.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Geodesic.md).
 
 ## Electromagnetism Algorithm
 

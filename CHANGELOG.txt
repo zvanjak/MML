@@ -9,7 +9,7 @@ MML-Packages. The ids in brackets are Beads tasks.
 BREAKING CHANGES
 --------------------------------------------------------------------------------
 
-  Moved from MML core to MML-Packages. Namespaces are unchanged: link MML_Ext and
+  Moved from MML core to MML-Packages. Namespaces are unchanged: link MML::Ext and
   change the include prefix from mml/ to mml_ext/. There are no forwarding headers,
   and these types are no longer in the single header, which goes from 110,260 to
   100,472 lines.
@@ -438,16 +438,16 @@ RELEASE 2.0 CULL - BREAKING CHANGES (epic MinimalMathLibrary-ya0v)
 Extension functionality moved to the MML-Packages repository to keep the MML
 core lean (single-header MML.h reduced from 102,611 to 99,855 raw lines).
 All moved APIs keep their namespaces - migration is: add MML-Packages, switch
-the include path to <mml_ext/...>.
+the include path to <mml_ext/...>, <statistics/...> or <optimization/...>.
 
   Removed from MML core                     -> New home (MML-Packages)
   ------------------------------------------------------------------------
-  Optimization/LP/RevisedSimplexSolver.h    -> include/mml_ext/algorithms/Optimization/LP/
-  Statistics/StatisticsHypothesis.h         -> include/mml_ext/algorithms/Statistics/
+  Optimization/LP/RevisedSimplexSolver.h    -> include/optimization/algorithms/LP/
+  Statistics/StatisticsHypothesis.h         -> include/statistics/
     (OneSample/TwoSample/Welch/Paired t-tests, chi-square tests, one-way ANOVA)
-  Statistics/StatisticsConfidence.h         -> include/mml_ext/algorithms/Statistics/
+  Statistics/StatisticsConfidence.h         -> include/statistics/
     (confidence intervals for mean, differences, proportions, paired data)
-  Statistics/StatisticsRank.h               -> include/mml_ext/algorithms/Statistics/
+  Statistics/StatisticsRank.h               -> include/statistics/
     (Spearman/Kendall rank correlation with significance tests)
   Graphs/GraphSpectral.h                    -> include/mml_ext/algorithms/Graphs/
     (Laplacian eigenvalues, algebraic connectivity, centralities, PageRank,

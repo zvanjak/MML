@@ -923,7 +923,7 @@ available and reasonably accurate.
 
 ### 5.3 Linear programming example
 
-Moved to MML-Packages `docs/mml_ext/LinearProgrammingCookbook.md` with its runnable demo.
+Moved to MML-Packages with its runnable demo, see [LinearProgrammingCookbook.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/LinearProgrammingCookbook.md).
 
 **Notes**
 
@@ -2761,7 +2761,7 @@ over the requested parameter interval.
 
 ### 15.4 Compute a Frenet frame
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [GeometryCookbook.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/GeometryCookbook.md).
 
 ### 15.5 Inspect surface normals and curvatures
 
@@ -3555,7 +3555,7 @@ Tensor4<3> riemann = g.GetRiemannCurvatureTensor(pos);
 
 ## Recipe 22: Differential geometry and geodesics
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [GeometryCookbook.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/GeometryCookbook.md).
 
 ## Recipe 23: Fourier algorithms
 
@@ -3798,7 +3798,7 @@ uses an orthonormal sine basis and is its own inverse, matching homogeneous Diri
 ## Recipe 24: Graph algorithms
 
 Moved without API changes to the optional `mml_ext` extension in
-[MML-Packages](https://github.com/zvanjak/MML-Packages).
+[MML-Packages](https://github.com/zvanjak/MML-Packages), see [GraphCookbook.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/GraphCookbook.md).
 
 ---
 
@@ -3973,8 +3973,8 @@ event solver recomputes a consistent algebraic state before continuing; the fina
 
 ## Recipe 26: Algebra: finite structures, symmetry, and exact arithmetic
 
-This optional recipe and its six runnable examples moved to the private MML_Ext
-discrete algebra extension, alongside their implementation and tests.
+This optional recipe and its six runnable examples moved to the `mml_ext` extension in
+[MML-Packages](https://github.com/zvanjak/MML-Packages), see [DiscreteAlgebraCookbook.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/DiscreteAlgebraCookbook.md).
 See [the algebra boundary](base/Algebra.md) for the new include/target and retained
 optional extension Lie groups. Plain core MML does not provide the finite/discrete catalog.
 
@@ -4159,5 +4159,6 @@ locally fast but guess-sensitive; Muller can naturally move through complex iter
 ## Recipe 30: Combinatorics and number theory
 
 This complete recipe, including every example and the educational RSA warning, moved to
-the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). Link `MML_Ext`.
+the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). Link `MML::Ext`
+and see [ExactArithmeticCookbook.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/ExactArithmeticCookbook.md).
 `ExactInteger.h` and `Functions::FactorialInt` remain in core.

@@ -21,8 +21,8 @@ Current core headers:
   geometric, negative binomial, and hypergeometric distributions;
 - `algorithms/Statistics/StatisticsBase.h`: detailed-result configuration and diagnostics.
 
-Inferential statistics moved to MML-Packages `include/mml_ext/algorithms/Statistics/`
-with the Release 2.0 cull (namespaces unchanged, just switch the include path):
+Inferential statistics moved to the statistics package of MML-Packages (`include/statistics/`)
+with the Release 2.0 cull (namespaces unchanged; link `MML::Statistics`):
 StatisticsHypothesis.h (hypothesis tests and ANOVA), StatisticsConfidence.h
 (confidence intervals), StatisticsRank.h (Spearman/Kendall rank correlation).
 
@@ -357,7 +357,7 @@ frequencies.
 ### Inferential Statistics
 
 Hypothesis tests, confidence intervals, and rank correlation moved to
-**MML-Packages** `mml_ext` - see the section near the end of this document.
+the **MML-Packages** statistics package - see the section near the end of this document.
 
 ### Random Deviates (Package / Planned Core Migration)
 
@@ -1453,7 +1453,7 @@ Real p = 1.0 - f.cdf(4.5);  // P(F > 4.5)
 
 Hypothesis testing (t-tests, chi-square, ANOVA), confidence intervals, rank
 correlation, and their `Detailed` variants moved to **MML-Packages**
-(`include/mml_ext/algorithms/Statistics/`) with the Release 2.0 cull:
+(`include/statistics/`) with the Release 2.0 cull:
 
 - `StatisticsHypothesis.h` - OneSampleTTest, TwoSampleTTest, WelchTTest, PairedTTest,
   ChiSquareGoodnessOfFit, ChiSquareIndependence, OneWayANOVA (+ Detailed variants)
@@ -1461,8 +1461,8 @@ correlation, and their `Detailed` variants moved to **MML-Packages**
   ProportionDifference/PairedDifference (+ Detailed variants)
 - `StatisticsRank.h` - Spearman/KendallCorrelation, ...WithTest (+ Detailed variants)
 
-Namespaces are unchanged (`MML::Statistics`); add MML-Packages and switch the
-include path to `<mml_ext/algorithms/Statistics/...>`.
+Namespaces are unchanged (`MML::Statistics`). Include `<statistics/...>` and link the
+compiled `MML::Statistics` library from a MML-Packages release.
 
 ---
 

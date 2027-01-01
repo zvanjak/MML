@@ -11,7 +11,8 @@ has moved to the `mml_ext` extension in [MML-Packages](https://github.com/zvanja
 
 - Aggregate: `include/mml_ext/core/FunctionSpaces.h`.
 - Components: `include/mml_ext/core/FunctionSpaces/`.
-- CMake target: `MML_Ext` (also `MML::Ext`).
+- CMake target: `MML::Ext`.
+- Documentation: [Function_spaces.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Function_spaces.md).
 - Namespaces and include guards are unchanged.
 
 Switch the include prefix from `mml/core/FunctionSpaces` to

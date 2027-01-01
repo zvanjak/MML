@@ -298,5 +298,5 @@ void WriteDemoScene()
 |------|-------------|
 | [mml/tools/Visualizer.h](../../mml/tools/Visualizer.h) | C++ API — `Visualizer::VisualizeWorldSceneFromFile()` |
 | [mml/MMLVisualizators.h](../../mml/MMLVisualizators.h) | Path helper — `GetWorldVisualizerPath()` |
-| [src/visualization_examples/show_typed_forms_3d.cpp](../../src/visualization_examples/show_typed_forms_3d.cpp) | Full working example (vortex tube + magnetic dipole field scenes) |
+| [show_typed_forms_3d.cpp](https://github.com/zvanjak/MML-Packages/blob/master/examples/mml_ext/show_typed_forms_3d.cpp) in MML-Packages | Full working example (vortex tube + magnetic dipole field scenes) |
 | [tools/visualizers/win/WPF/MML_WorldVisualizer/](../../tools/visualizers/win/WPF/MML_WorldVisualizer/) | Bundled pre-built visualizer app |

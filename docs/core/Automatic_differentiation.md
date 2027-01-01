@@ -127,7 +127,7 @@ std::cout << std::scientific << "Helix curvature absolute error: AD=" << std::ab
 
 ## 2. Surfaces: extrinsic and intrinsic curvature
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [GeometryAD.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/GeometryAD.md).
 
 ## 3. Metrics: connections and Riemann without derivative stencils
 

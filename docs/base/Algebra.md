@@ -1,5 +1,6 @@
 # Core Algebra And Optional Discrete Algebra
 
-This optional geometry API moved to the `mml_ext` extension in
-[MML-Packages](https://github.com/zvanjak/MML-Packages). Link `MML_Ext`; use `mml_ext/` includes.
+Finite and discrete algebra moved to the `mml_ext` extension in
+[MML-Packages](https://github.com/zvanjak/MML-Packages). Link `MML::Ext`; use `mml_ext/` includes.
+Documentation: [DiscreteAlgebra.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/DiscreteAlgebra.md), [DiscreteAlgebraCookbook.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/DiscreteAlgebraCookbook.md).
 Namespaces and guards are unchanged.

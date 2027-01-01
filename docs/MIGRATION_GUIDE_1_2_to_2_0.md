@@ -5,7 +5,7 @@ This guide documents breaking API changes in MinimalMathLibrary and provides mig
 ## Exact/discrete arithmetic is optional
 
 `Combinatorics.h`, `NumberTheory.h` and `Rational.h` moved from `mml/base/`
-to `include/mml_ext/base/` in [MML-Packages](https://github.com/zvanjak/MML-Packages). Link `MML_Ext` and change
+to `include/mml_ext/base/` in [MML-Packages](https://github.com/zvanjak/MML-Packages). Link `MML::Ext` and change
 only those include prefixes to `mml_ext/`; namespaces, guards, notices and APIs
 are unchanged. There are no core forwarding headers or single-header copies.
 `mml/base/ExactInteger.h`, `Functions::FactorialInt` and generic
@@ -24,13 +24,13 @@ for precision configuration, collision tests and runnable examples.
 
 The 17 finite/discrete algebra component and algorithm headers moved to
 `include/mml_ext/base/Algebra/` in [MML-Packages](https://github.com/zvanjak/MML-Packages).
-Link `MML_Ext` and change their include prefix from `mml/` to `mml_ext/`.
+Link `MML::Ext` and change their include prefix from `mml/` to `mml_ext/`.
 The extension aggregate is `mml_ext/base/Algebra_base.h`; namespaces, component
 guards and mathematical behavior are unchanged. There are no core forwarding
 headers, and these optional types are no longer in the core single header.
 
-Core `mml_ext/base/LieGroups_base.h` now aggregates only the retained Lie/rigid-motion
-types SO2, SO3, SE2 and SE3. Numerical `Polynom.h` also stays core.
+The Lie/rigid-motion types SO2, SO3, SE2 and SE3 moved too; their aggregate is
+`mml_ext/base/LieGroups_base.h`. Numerical `Polynom.h` stays core.
 The shared generic `Algebra::FieldMatrixDeterminant` / `FieldMatrixInverse`
 routines remain core at `mml/algorithms/MatrixAlg/FieldMatrixAlgorithms.h`;
 include that owner explicitly when using them. Their arithmetic is unchanged.
@@ -383,7 +383,7 @@ The following methods now have `noexcept` specifier for better optimization:
 
 The full graph subsystem now lives in the `mml_ext` extension of
 [MML-Packages](https://github.com/zvanjak/MML-Packages).
-Switch graph includes from `<mml/...>` to `<mml_ext/...>` and link `MML_Ext`.
+Switch graph includes from `<mml/...>` to `<mml_ext/...>` and link `MML::Ext`.
 Namespaces, guards and implementations are unchanged; no core forwarding headers
 remain.
 
@@ -426,7 +426,7 @@ Matrix inversion now belongs to algorithms, not base containers; see
 
 Lie groups, typed differential geometry/forms/frames, vector spaces, Rank1Tensor and
 Geodesic now live in the `mml_ext` extension of [MML-Packages](https://github.com/zvanjak/MML-Packages).
-To use them, link `MML_Ext` and change includes to `mml_ext/`.
+To use them, link `MML::Ext` and change includes to `mml_ext/`.
 The old Lie-only `base/Algebra_base.h` is named `base/LieGroups_base.h` there to preserve
 the existing finite/discrete aggregate. Both original guards are retained.
 Core retains `core/Fields/CoordinateSingularities.h`, legacy field calculus/MetricTensor,

@@ -1443,7 +1443,7 @@ All operations:
 
 Lie groups, typed differential geometry/forms/frames, vector spaces, Rank1Tensor and
 Geodesic now live in the `mml_ext` extension of [MML-Packages](https://github.com/zvanjak/MML-Packages).
-To use them, link `MML_Ext` and change includes to `mml_ext/`.
+To use them, link `MML::Ext` and change includes to `mml_ext/`.
 The old Lie-only `base/Algebra_base.h` is named `base/LieGroups_base.h` there to preserve
 the existing finite/discrete aggregate. Both original guards are retained.
 Core retains `core/Fields/CoordinateSingularities.h`, legacy field calculus/MetricTensor,

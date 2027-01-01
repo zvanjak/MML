@@ -1,7 +1,7 @@
 # Metric Tensor
 
 **Location**: `mml/core/MetricTensor.h`  
-**Geodesics**: optional `MML_Ext`, `mml_ext/algorithms/Geodesic.h`
+**Geodesics**: optional `MML::Ext`, `mml_ext/algorithms/Geodesic.h`
 **Dependencies**: Derivation, CoordTransf, Tensor, Function
 
 ---
@@ -18,8 +18,8 @@ The metric tensor framework provides tools for working with distances, angles, a
 - **Riemann Curvature Tensor**: $R^\rho{}_{\sigma\mu\nu}$ from Christoffel symbols and their derivatives
 - **Ricci Tensor and Scalar**: $R_{\mu\nu}$ and $R$ from Riemann contraction
 - **Einstein Tensor**: $G_{\mu\nu}$ for general-relativity field equations
-- **Optional Geodesic Equation Integration (`MML_Ext`)**: First-order ODE adapter and fixed-step integration helpers
-- **Optional Parallel Transport (`MML_Ext`)**: First-order ODE adapter for transporting contravariant vectors along curves
+- **Optional Geodesic Equation Integration (`MML::Ext`)**: First-order ODE adapter and fixed-step integration helpers
+- **Optional Parallel Transport (`MML::Ext`)**: First-order ODE adapter for transporting contravariant vectors along curves
 - **Covariant Derivatives**: For vectors (contravariant and covariant components)
 - **Geometric Calculations**: Arc length, geodesics, curvature tensors
 - **General Relativity**: Minkowski metric for special relativity
@@ -310,11 +310,11 @@ The curvature tests cover three reference geometries:
 
 ### Geodesic Equation
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Geodesic.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Geodesic.md).
 
 ### Parallel Transport
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Geodesic.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Geodesic.md).
 
 ## Core Classes
 
@@ -380,7 +380,7 @@ public:
 
 ### Geodesic helpers
 
-This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages).
+This section covers features that moved to the optional `mml_ext` extension in [MML-Packages](https://github.com/zvanjak/MML-Packages). See [Geodesic.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/Geodesic.md).
 
 ## Predefined Metric Tensors
 

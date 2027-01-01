@@ -668,8 +668,8 @@ Namespace unchanged (`MML::Optimization`).
 
 ## Linear Programming
 
-Moved losslessly to MML-Packages `docs/mml_ext/LinearProgramming.md`.
-Include `<mml_ext/algorithms/Optimization/LinearProgramming.h>` and link `MML_Ext`.
+Moved to MML-Packages, see [LinearProgramming.md](https://github.com/zvanjak/MML-Packages/blob/master/docs/mml_ext/LinearProgramming.md).
+Include `<mml_ext/algorithms/Optimization/LinearProgramming.h>` and link `MML::Ext`.
 
 ### Further Heuristic Methods
 
@@ -919,7 +919,7 @@ with integer counts and relative frequencies.
 
 ### Rank Correlation
 
-Moved to **MML-Packages** (`mml_ext/algorithms/Statistics/StatisticsRank.h`) with the
+Moved to **MML-Packages** (`statistics/StatisticsRank.h`) with the
 Release 2.0 cull: `SpearmanCorrelation`, `KendallCorrelation`, `...WithTest` variants.
 Namespace unchanged (`MML::Statistics`).
 
@@ -1013,13 +1013,14 @@ Statistics::LogisticDistribution logistic(0.0, 1.0);  // location=0, scale=1
 
 ### Hypothesis Testing and Confidence Intervals
 
-Moved to **MML-Packages** with the Release 2.0 cull (`include/mml_ext/algorithms/Statistics/`):
+Moved to **MML-Packages** with the Release 2.0 cull (`include/statistics/`):
 
 - `StatisticsHypothesis.h`: t-tests (one/two-sample, Welch, paired), chi-square tests, one-way ANOVA
 - `StatisticsConfidence.h`: confidence intervals (mean, mean/proportion differences, paired)
 - `StatisticsRank.h`: Spearman and Kendall rank correlation with significance tests
 
-Namespaces are unchanged (`MML::Statistics`); add MML-Packages and switch the include path.
+Namespaces are unchanged (`MML::Statistics`); include `<statistics/...>` and link the
+compiled `MML::Statistics` library from a MML-Packages release.
 
 ---
 
