@@ -125,6 +125,12 @@ namespace MML::Persistence {
 			}
 		};
 
+		// Apple Clang 17 (Xcode 16, macOS 15) has std::from_chars for integers only.
+		template<class Type>
+		concept FloatFromCharsAvailable = requires(const char* text, Type& value) {
+			std::from_chars(text, text, value, std::chars_format::general);
+		};
+
 		template<class Type>
 		bool ParseVectorNumber(std::string_view token, Type& value) {
 			if (!token.empty() && token.front() == '+') {
@@ -136,7 +142,7 @@ namespace MML::Persistence {
 				if (token == "nan") { value = std::numeric_limits<Type>::quiet_NaN(); return true; }
 				if (token == "inf") { value = std::numeric_limits<Type>::infinity(); return true; }
 				if (token == "-inf") { value = -std::numeric_limits<Type>::infinity(); return true; }
-				if constexpr (std::is_same_v<Type, long double>) {
+				if constexpr (std::is_same_v<Type, long double> || !FloatFromCharsAvailable<Type>) {
 					// Streams may accept hex floats; retain the decimal-only from_chars grammar.
 					return token.find_first_of("xXpP") == std::string_view::npos &&
 						TextIO::ParseFloatClassic(std::string(token), value) && std::isfinite(value);
