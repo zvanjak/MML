@@ -15,7 +15,10 @@
 #include <mutex>
 #include <chrono>
 #include <stdexcept>
+#include <version>
+#ifdef __cpp_lib_jthread
 #include <stop_token>
+#endif
 
 #include <mml/MMLBase.h>
 #include <mml/base/ThreadPool.h>
@@ -297,6 +300,7 @@ namespace MML::Tests::Tools::ThreadPoolTests {
 	///                         CANCELLATION                                            ///
 	/////////////////////////////////////////////////////////////////////////////////////
 
+#ifdef __cpp_lib_jthread
 	TEST_CASE("ThreadPool - Cancellable queued task is skipped when stop requested", "[threadpool][cancellation]") {
 		TEST_PRECISION_INFO();
 
@@ -376,5 +380,6 @@ namespace MML::Tests::Tools::ThreadPoolTests {
 
 		REQUIRE(taskObservedStop.load());
 	}
+#endif // __cpp_lib_jthread
 
 } // namespace MML::Tests::Tools::ThreadPoolTests

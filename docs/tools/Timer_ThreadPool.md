@@ -487,6 +487,10 @@ stopSource.request_stop();
 pool.wait_for_tasks();
 ```
 
+The two overloads that take a `std::stop_token` exist only when the standard library provides it
+(`__cpp_lib_jthread` is defined). Apple Clang 17 (Xcode 16, macOS 15) does not, unless you compile
+with `-fexperimental-library`. The rest of `ThreadPool` works there.
+
 #### Progress Monitoring
 
 ```cpp

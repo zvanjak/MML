@@ -63,6 +63,11 @@
 #include <future>
 #include <queue>
 #include <stack>
+#include <version>
+// Apple Clang 17 (Xcode 16, macOS 15) has the <stop_token> header but not std::stop_token.
+#ifdef __cpp_lib_jthread
+#include <stop_token>
+#endif
 
 
 #ifdef _WIN32

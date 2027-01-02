@@ -74,6 +74,11 @@
 #include <future>
 #include <queue>
 #include <stack>
+#include <version>
+// Apple Clang 17 (Xcode 16, macOS 15) has the <stop_token> header but not std::stop_token.
+#ifdef __cpp_lib_jthread
+#include <stop_token>
+#endif
 
 
 #ifdef _WIN32
@@ -17109,6 +17114,10 @@ namespace MML {
 } // namespace MML
 
 ///////////////////////////   mml/base/ThreadPool.h   ///////////////////////////
+// Apple Clang 17 (Xcode 16, macOS 15) has the <stop_token> header but not std::stop_token.
+#ifdef __cpp_lib_jthread
+#endif
+
 namespace MML
 {
 	/// @brief A thread pool for parallel task execution
@@ -17334,6 +17343,9 @@ namespace MML
 			condition.notify_all();
 		}
 
+		// The cancellable overloads need std::stop_token. They are left out when the standard
+		// library does not have it; everything else in the pool works without it.
+#ifdef __cpp_lib_jthread
 		/// @brief Submit a cancellable task for asynchronous execution
 		/// @param token C++20 cooperative stop token checked before and during task execution
 		/// @param f Callable taking std::stop_token to execute if cancellation has not been requested
@@ -17367,6 +17379,7 @@ namespace MML
 			}
 			enqueue_batch(std::move(wrapped));
 		}
+#endif // __cpp_lib_jthread
 
 		/// @brief Block until all queued tasks have completed execution
 		/// @details Waits for both the task queue to be empty AND all in-flight tasks to finish.
